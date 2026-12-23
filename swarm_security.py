@@ -2,7 +2,7 @@
 AI SWARM ORCHESTRATOR - Admin Gate (one passcode for everything that is not public)
 File: swarm_security.py
 Created: November 11, 2026
-Last Updated: November 15, 2026 — The Humanity Index has its own login
+Last Updated: December 22, 2026 — the guide-download form on shift-work.com is public
 
 PURPOSE:
     Until now only Survey admin and the Part Time Tracker had logins. Everything
@@ -55,6 +55,11 @@ ENVIRONMENT:
     SECRET_KEY             unchanged in meaning; see session_secret_key().
 
 CHANGELOG:
+- December 22, 2026: 'site_leads.guide_download' (POST /api/site-leads/guide-download,
+  routes/site_leads.py) added to PUBLIC_ENDPOINTS. It is called by the email
+  form in front of the guide PDFs on shift-work.com, in visitors' browsers.
+  The other site_leads routes (the leads page, list, export and rejections)
+  are NOT listed, so they need the admin passcode. One line; nothing else changed.
 - November 15, 2026: 'humanity' (the Humanity Index, routes/humanity.py) added to
   OWN_LOGIN_BLUEPRINTS. It checks its own passcode (HUMANITY_PASSCODE). One line;
   nothing else changed.
@@ -104,6 +109,7 @@ PUBLIC_ENDPOINTS = {
     'newsletter.subscribe',
     'contact_api.contact_submit',
     'site_events.log_event',
+    'site_leads.guide_download',
     # --- clients and their employees ---
     'survey_intake.intake_form',
     'survey_intake.submit_intake',

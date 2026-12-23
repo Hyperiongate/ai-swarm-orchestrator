@@ -1,7 +1,7 @@
 """
 AI SWARM ORCHESTRATOR — Newsletter Subscription API (Security Hardened)
 Created: April 2, 2026
-Last Updated: August 25, 2026 — RESTORED after accidental overwrite
+Last Updated: December 22, 2026 — bot screen, lead record and email to Jim (see CHANGE LOG)
 Author: Claude for Jim @ Shiftwork Solutions LLC
 
 PURPOSE:
@@ -9,6 +9,23 @@ PURPOSE:
     endpoints for the shift-work.com website.
 
 CHANGE LOG:
+    2026-12-22  BOT SCREEN + LEAD RECORD + EMAIL TO JIM (per Jim). Three additions
+                to subscribe(); everything else in this file is unchanged:
+                1. LAYER 2B, after the honeypot check: screen_signup() from
+                   routes/site_leads.py refuses requests that do not come from a
+                   shift-work.com page, that carry a missing or quoted
+                   User-Agent, or that use a Gmail address with three or more
+                   dots. A refused request gets the same fake "thank you" the
+                   honeypot gives and is logged in signup_rejections. If the
+                   screen itself fails, the sign-up is accepted as before.
+                2. After a NEW sign-up or a RE-activation is committed,
+                   _record_newsletter_lead() saves it in site_leads and emails
+                   Jim (subject "Website lead: Newsletter sign-up"). An address
+                   that is already subscribed triggers nothing.
+                3. Four throwaway-mail domains seen in the December 2026 bot
+                   sign-ups were added to DISPOSABLE_DOMAINS.
+                No endpoint, response, table or shared utility was changed or
+                removed. routes/contact_api.py still imports the same names.
     2026-08-25  RESTORED — On July 23, 2026 (commit 21a7588, "Update
                 fmt.Println message from 'Hello' to 'Goodbye'") this file was
                 accidentally overwritten with a copy of proactive/scheduler.py.
@@ -314,6 +331,8 @@ DISPOSABLE_DOMAINS = {
     'yopmail.net', 'ypmail.webarnak.fr.eu.org',
     'yuurok.com', 'zehnminutenmail.de', 'zippymail.info',
     'zoaxe.com', 'zoemail.org',
+    # Seen in bot sign-ups, December 2026
+    'mailchuwee.com', 'sigismail.com', 'inboxorigin.com', 'stesting.com',
 }
 
 
@@ -373,6 +392,24 @@ def _check_rate_limit(ip_address):
         conn.close()
 
 
+# ════════════════════════════════════════════════════════════════════════════
+# LEAD HOOK (added December 22, 2026)
+# ════════════════════════════════════════════════════════════════════════════
+
+def _record_newsletter_lead(email, source, ip_address, user_agent):
+    """
+    Save a completed newsletter sign-up in site_leads and email Jim about it.
+    Both live in routes/site_leads.py. Never raises: the sign-up is already
+    committed, and nothing here may change the answer the visitor gets.
+    """
+    try:
+        from routes.site_leads import record_lead, notify_lead
+        notify_lead(record_lead('newsletter', email, None, True, source,
+                                request.headers.get('Referer', ''), ip_address, user_agent))
+    except Exception as e:
+        logger.warning(f"Newsletter lead hook failed (the sign-up itself is saved): {e}")
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # SUBSCRIBE ENDPOINT
 # ═══════════════════════════════════════════════════════════════════════════
@@ -417,6 +454,24 @@ def subscribe():
                 'success': True,
                 'message': 'Thank you! You have been subscribed.'
             }), 201
+
+        # ── LAYER 2B: Bot screen (added December 22, 2026) ──────────────
+        # Refuses requests that cannot have come from a person using a
+        # shift-work.com page. Rules and logging live in routes/site_leads.py.
+        # Fails open: if the screen errors, the sign-up carries on as before.
+        try:
+            from routes.site_leads import screen_signup, log_rejection
+            verdict, screen_reason = screen_signup(data, data.get('email', ''))
+            if verdict == 'bot':
+                log_rejection(screen_reason, data.get('email', ''),
+                              data.get('source') or 'website', ip_address, get_user_agent())
+                # Fake success — the sender learns nothing
+                return jsonify({
+                    'success': True,
+                    'message': 'Thank you! You have been subscribed.'
+                }), 201
+        except Exception as screen_err:
+            logger.warning(f"Bot screen unavailable (accepting request): {screen_err}")
 
         # ── LAYER 3: Server-side timestamp check ───────────────────────
         # Frontend sets a hidden _loaded field with Date.now() on page load.
@@ -486,6 +541,7 @@ def subscribe():
                         (name, source, ip_address, user_agent, email_domain, email)
                     )
                     conn.commit()
+                    _record_newsletter_lead(email, source, ip_address, user_agent)
                     logger.info(f"Newsletter re-subscribe: {email} from {ip_address}")
                     return jsonify({
                         'success': True,
@@ -502,6 +558,7 @@ def subscribe():
             )
             new_id = cursor.fetchone()['id']
             conn.commit()
+            _record_newsletter_lead(email, source, ip_address, user_agent)
 
             logger.info(f"New newsletter subscriber: {email} (id={new_id}, source={source}, ip={ip_address})")
             return jsonify({

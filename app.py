@@ -1,9 +1,24 @@
 """
 AI SWARM ORCHESTRATOR - Main Application
 Created: January 18, 2026
-Last Updated: November 15, 2026 — The Humanity Index page
+Last Updated: December 22, 2026 — Site Leads (bot screen, lead record, email to Jim)
 
 CHANGELOG:
+- December 22, 2026: SITE LEADS — THREE ADDITIONS, NOTHING ELSE CHANGED:
+  1. MIGRATION: Added migration_009_site_leads.py call in STEP 1, immediately
+     after migration_008_site_events.py. Creates the site_leads and
+     signup_rejections tables. Idempotent; changes no existing table.
+  2. BLUEPRINT: Registered site_leads_bp from routes/site_leads.py, placed
+     immediately AFTER the Site Events registration block. It provides the
+     public POST /api/site-leads/guide-download (the email form in front of
+     the guide PDFs on shift-work.com), and for Jim, behind the admin
+     passcode: GET /site-leads (the page), /api/site-leads,
+     /api/site-leads/export.csv and /api/site-leads/rejections.
+     routes/newsletter.py now calls into the same module to screen out bots
+     and to email Jim about each real sign-up (see that file's change log).
+  3. Added a 'site_leads' entry to the endpoint directory in api_info().
+  The public route is listed in swarm_security.py PUBLIC_ENDPOINTS.
+  NO OTHER CHANGES. Rule 1 (do no harm) preserved.
 - November 15, 2026: THE HUMANITY INDEX — ONE CHANGE ONLY:
   1. BLUEPRINT: Registered humanity_bp from routes/humanity.py. Placed
      immediately AFTER the Speech Fact-Checker registration block. Provides
@@ -425,6 +440,25 @@ try:
     print("Site Events Tracking migration (008) complete")
 except Exception as e:
     print(f"Site Events Tracking migration (008) failed: {e}")
+    import traceback
+    traceback.print_exc()
+
+# ----------------------------------------------------------------------------
+# MIGRATION 009: Site Leads and Refused Sign-ups
+# Added: December 22, 2026
+# ----------------------------------------------------------------------------
+try:
+    import importlib.util as _ilu9
+    import os as _os9
+    _m009_path = _os9.path.join(_os9.path.dirname(_os9.path.abspath(__file__)),
+                                'migrations', 'migration_009_site_leads.py')
+    _spec009 = _ilu9.spec_from_file_location("migration_009_site_leads", _m009_path)
+    _mod009 = _ilu9.module_from_spec(_spec009)
+    _spec009.loader.exec_module(_mod009)
+    _mod009.run_migration()
+    print("Site Leads migration (009) complete")
+except Exception as e:
+    print(f"Site Leads migration (009) failed: {e}")
     import traceback
     traceback.print_exc()
 
@@ -1098,6 +1132,15 @@ def health():
             'recent_url': '/api/events/recent',
             'sessions_url': '/api/events/sessions',
         },
+        'site_leads': {
+            'status': 'enabled',
+            'guide_download_url': '/api/site-leads/guide-download',
+            'page_url': '/site-leads',
+            'list_url': '/api/site-leads',
+            'export_url': '/api/site-leads/export.csv',
+            'rejections_url': '/api/site-leads/rejections',
+            'note': 'Sign-up screening, lead record and email to Jim (added Dec 22, 2026)',
+        },
     })
 
 # Register blueprints
@@ -1435,6 +1478,19 @@ except ImportError as e:
     print(f"Site Events routes not found: {e}")
 except Exception as e:
     print(f"Site Events registration failed: {e}")
+
+# ----------------------------------------------------------------------------
+# Site Leads — bot screen, lead record and email to Jim for shift-work.com
+# sign-ups and guide downloads. Added: December 22, 2026
+# ----------------------------------------------------------------------------
+try:
+    from routes.site_leads import site_leads_bp
+    app.register_blueprint(site_leads_bp)
+    print("Site Leads API registered")
+except ImportError as e:
+    print(f"Site Leads routes not found: {e}")
+except Exception as e:
+    print(f"Site Leads registration failed: {e}")
 
 try:
     from routes.background_jobs import background_jobs_bp

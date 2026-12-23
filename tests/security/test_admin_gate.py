@@ -2,7 +2,7 @@
 Admin Gate — tests against the whole Swarm app
 File: tests/security/test_admin_gate.py
 Created: November 11, 2026
-Last Updated: November 15, 2026 — The Humanity Index has its own login
+Last Updated: December 22, 2026 — the guide-download form is public; the leads views are private
 
 PURPOSE:
     Starts the real app.py and checks swarm_security.py against every route the
@@ -126,6 +126,7 @@ def test_only_the_intended_routes_are_open_without_the_passcode():
         "POST /api/contact/submit",
         "POST /api/events/log",
         "POST /api/newsletter/subscribe",
+        "POST /api/site-leads/guide-download",
         "POST /api/survey/intake/submit",
         "POST /api/survey/take/x/submit",
     ]
