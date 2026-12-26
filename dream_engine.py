@@ -2,7 +2,7 @@
 The Dream Team — Engine
 File: dream_engine.py
 Created: December 26, 2026
-Last Updated: December 26, 2026 — Initial implementation
+Last Updated: December 26, 2026 (afternoon) — An unreadable answer is asked for again, and says why it failed
 
 PURPOSE:
     Jim's idea of December 26, 2026 (after hearing how the game company Spawn
@@ -102,6 +102,24 @@ SETTINGS (Render > Environment; all optional except the Swarm's existing keys):
     DREAM_DAILY_LIMIT      safety cap on dreams started per UTC day (default 10)
 
 CHANGELOG:
+- December 26, 2026 (afternoon): AN UNREADABLE ANSWER IS ASKED FOR AGAIN
+  * WHY: in the first four real dreams, DeepSeek sent back an answer that
+    could not be read in two of them (Sal in the third, Vera the contrarian
+    in the fourth), each time after the idea text had grown long. The dreamer
+    was simply dropped, and nothing was kept, so the cause could not be told.
+  * A dreamer whose answer cannot be read is now asked ONE more time, with
+    twice the room to answer in and a plain request to keep it short. If the
+    second answer is good it is used like any other.
+  * If it still fails, the dreamer's row now says which of three things went
+    wrong: the answer was cut off (the service says it ran out of room), it
+    was empty, or it was not in the shape asked for. The first 300 characters
+    of what it sent are kept on the row ('sent') and shown on the page, and
+    the same is written to the Render log.
+  * Each row carries 'calls' (1 or 2). The dream's count of dreamer calls and
+    tokens includes the second try.
+  * A whole round now has 120 seconds (was 90), to leave room for a second try.
+  * Not changed: a dreamer whose service fails outright (no credit, a refused
+    key, a time-out) is not asked again; asking again would not help.
 - December 26, 2026: INITIAL IMPLEMENTATION
   * New module. Nothing else in the Swarm imports it except routes/dream.py
     and dream_runner.py. Rule 1 (do no harm) preserved.
@@ -168,8 +186,12 @@ MIN_VIEW = 10
 MIN_DREAMS = 2                  # fewer readable dreams than this and nothing is sent to the judge
 
 DREAMER_CALL_TIMEOUT = 75       # one dreamer's call
-ROUND_BUDGET_SECONDS = 90       # a whole round; a slower dreamer is reported as "no answer"
+ROUND_BUDGET_SECONDS = 120      # a whole round, second tries included; slower is reported as "no answer"
 DREAMER_MAX_TOKENS = 4000       # a ceiling: these models may reason before answering
+DREAMER_TRIES = 2               # an answer that cannot be read is asked for once more
+SENT_KEEP = 300                 # characters of an unreadable answer kept, to show what went wrong
+TRY_AGAIN = ("\n\nYour last answer could not be read. Answer again now with ONE JSON object and nothing "
+             "else, in the shape asked for. Keep it short so that it is not cut off.")
 JUDGE_CALL_TIMEOUT = 180.0
 JUDGE_BUDGET_SECONDS = 240.0
 JUDGE_MAX_TOKENS = 12000
@@ -486,20 +508,30 @@ def read_argument(text):
 # ASKING THE DREAMERS (the other companies' AI services)
 # ============================================================================
 
-def _ask_service(key, model, system, user_text):
-    """One call to one service, through factcheck_panel's tested connections. Returns (text, in, out)."""
+def _ask_service(key, model, system, user_text, max_tokens=DREAMER_MAX_TOKENS):
+    """
+    One call to one service, through factcheck_panel's tested connections.
+    Returns (text, tokens_in, tokens_out, cut_off): cut_off is True when the
+    service itself says the answer stopped because it ran out of room.
+    """
     import factcheck_panel as fp
     if key == "gemini":
         from google.genai import types
         response = fp._client("gemini").models.generate_content(
             model=model, contents=user_text,
             config=types.GenerateContentConfig(
-                system_instruction=system, max_output_tokens=DREAMER_MAX_TOKENS,
+                system_instruction=system, max_output_tokens=max_tokens,
                 response_mime_type="application/json",
                 http_options=types.HttpOptions(timeout=DREAMER_CALL_TIMEOUT * 1000)))
         usage = getattr(response, "usage_metadata", None)
-        return (response.text or "",
-                getattr(usage, "prompt_token_count", 0) or 0, getattr(usage, "candidates_token_count", 0) or 0)
+        candidates = getattr(response, "candidates", None) or []
+        reason = str(getattr(candidates[0], "finish_reason", "") or "") if candidates else ""
+        try:
+            text = response.text or ""
+        except Exception:  # noqa: BLE001 - no text part at all (for example, all the room went on thinking)
+            text = ""
+        return (text, getattr(usage, "prompt_token_count", 0) or 0,
+                getattr(usage, "candidates_token_count", 0) or 0, "MAX_TOKENS" in reason.upper())
     arguments = {
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_text}],
@@ -507,13 +539,24 @@ def _ask_service(key, model, system, user_text):
         "timeout": DREAMER_CALL_TIMEOUT,
     }
     if key == "gpt":
-        arguments["max_completion_tokens"] = DREAMER_MAX_TOKENS     # GPT-5 models require this name
+        arguments["max_completion_tokens"] = max_tokens     # GPT-5 models require this name
     else:
-        arguments["max_tokens"] = DREAMER_MAX_TOKENS
+        arguments["max_tokens"] = max_tokens
     response = fp._client(key).chat.completions.create(**arguments)
     usage = getattr(response, "usage", None)
-    return (response.choices[0].message.content or "",
-            getattr(usage, "prompt_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
+    choice = response.choices[0]
+    return (choice.message.content or "",
+            getattr(usage, "prompt_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0,
+            str(getattr(choice, "finish_reason", "") or "").lower() == "length")
+
+
+def _why_unreadable(text, cut_off):
+    """A plain reason an answer could not be used."""
+    if cut_off:
+        return "its answer was cut off before it finished"
+    if not str(text or "").strip():
+        return "it sent back an empty answer"
+    return "its answer was not in the shape asked for"
 
 
 def _ask_dreamer(dreamer, system, user_text, read_reply):
@@ -522,19 +565,35 @@ def _ask_dreamer(dreamer, system, user_text, read_reply):
     started = time.time()
     row = {"name": dreamer["name"], "role": dreamer.get("role", ""), "service": dreamer["service_name"],
            "model": dreamer["model"], "ok": False}
+    row.update({"input_tokens": 0, "output_tokens": 0, "calls": 0})
     try:
-        text, tokens_in, tokens_out = _ask_service(dreamer["key"], dreamer["model"], system, user_text)
-        row["input_tokens"], row["output_tokens"] = tokens_in, tokens_out
-        answer = read_reply(text)
-        if answer is None:
-            row["error"] = "its answer could not be read"
-        else:
-            row.update(answer)
-            row["ok"] = True
+        for attempt in range(1, DREAMER_TRIES + 1):
+            again = attempt > 1
+            text, tokens_in, tokens_out, cut_off = _ask_service(
+                dreamer["key"], dreamer["model"], system, user_text + (TRY_AGAIN if again else ""),
+                max_tokens=DREAMER_MAX_TOKENS * (2 if again else 1))
+            row["calls"] = attempt
+            row["input_tokens"] += tokens_in
+            row["output_tokens"] += tokens_out
+            answer = read_reply(text)
+            if answer is not None:
+                row.update(answer)
+                row["ok"] = True
+                row.pop("error", None)
+                row.pop("sent", None)
+                break
+            row["error"] = _why_unreadable(text, cut_off)
+            row["sent"] = _clip(" ".join(str(text or "").split()), SENT_KEEP)
+            logger.warning("Dream: %s (%s, %s) try %s could not be used: %s. It sent: %r", dreamer["name"],
+                           dreamer["key"], dreamer["model"], attempt, row["error"], row["sent"])
+        if not row["ok"] and row["calls"] > 1:
+            row["error"] += " (asked twice)"
     except Exception as error:  # noqa: BLE001
         logger.warning("Dream: %s (%s) failed: %s: %s", dreamer["name"], dreamer["key"],
                        type(error).__name__, error)
+        row["calls"] = max(row["calls"], 1)
         row["error"] = fp._plain_error(error)
+        row.pop("sent", None)
     row["seconds"] = round(time.time() - started, 1)
     return row
 
@@ -757,7 +816,7 @@ def _new_usage():
 
 
 def _count_dreamers(usage, rows):
-    usage["dreamers"]["calls"] += len(rows)
+    usage["dreamers"]["calls"] += sum(row.get("calls", 1) or 1 for row in rows)
     usage["dreamers"]["input_tokens"] += sum(row.get("input_tokens", 0) or 0 for row in rows)
     usage["dreamers"]["output_tokens"] += sum(row.get("output_tokens", 0) or 0 for row in rows)
 

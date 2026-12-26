@@ -2,7 +2,7 @@
 The Dream Team — page tests in a real browser
 File: tests/dream/page_checks.py
 Created: December 26, 2026
-Last Updated: December 26, 2026 — Initial implementation
+Last Updated: December 26, 2026 (afternoon) — a silent dreamer shows why, and what it sent
 
 PURPOSE:
     Serves the page with gunicorn under the Swarm's own gunicorn.conf.py, with
@@ -261,7 +261,11 @@ def run_browser():
         card.locator("button:has-text('Read the dreams')").click()
         silent = card.locator(".voice .silent").all_inner_texts()
         check("the dreamers who gave no answer are named, with the reason",
-              len(silent) == 2 and all("its answer could not be read" in line for line in silent), silent)
+              len(silent) == 2 and all("its answer was not in the shape asked for (asked twice)" in line
+                                       for line in silent), silent)
+        check("and the page shows what the dreamer actually sent",
+              "What it sent: “Happy to dream about it some other time.”" in card.locator(".voice").first.inner_text(),
+              card.locator(".voice").first.inner_text())
         check("the newest entry is first in the journal",
               "garble" in page.locator(".entry").first.inner_text())
 

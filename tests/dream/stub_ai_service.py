@@ -2,7 +2,7 @@
 The Dream Team — stand-in for the AI services (TESTS ONLY)
 File: tests/dream/stub_ai_service.py
 Created: December 26, 2026
-Last Updated: December 26, 2026 — Initial implementation
+Last Updated: December 26, 2026 (afternoon) — second tries: garbleonce, cutoff, emptyreply
 
 PURPOSE:
     A tiny local web service that answers like the Anthropic Messages API (the
@@ -17,6 +17,12 @@ PURPOSE:
     Keywords in the question steer it:
       Dreamers
         garble       DeepSeek answers with text that is not the asked-for JSON
+                     (every time, so the second try fails too)
+        garbleonce   DeepSeek garbles its first answer and answers properly
+                     when asked again
+        cutoff       DeepSeek's answer stops half-way and the service says it
+                     ran out of room (finish_reason "length"), every time
+        emptyreply   DeepSeek answers with nothing at all, every time
         geminidown   Gemini answers 402 (out of credit)
         onlyone      both of the above, so only GPT's dreamer answers
         quietround   every dreamer answers round one, nobody answers round two
@@ -138,7 +144,15 @@ def _dreamer_reply(who, system, user_text):
     if who == "gemini" and (down or "geminidown" in question):
         return 402, {"error": {"code": 402, "message": "Your prepayment credits are depleted.",
                                "status": "RESOURCE_EXHAUSTED"}}
-    if who == "deepseek" and (down or "garble" in question):
+    again = "Your last answer could not be read" in user_text
+    STATS["second_tries"] = STATS.get("second_tries", 0) + (1 if again else 0)
+    if who == "deepseek" and "cutoff" in question:
+        return 200, ('{"dream": "' + name + ' starts to dream about a kitchen and then', "length")
+    if who == "deepseek" and "emptyreply" in question:
+        return 200, ""
+    if who == "deepseek" and "garbleonce" in question and not again:
+        return 200, "Happy to dream about it some other time."
+    if who == "deepseek" and "garbleonce" not in question and (down or "garble" in question):
         return 200, "Happy to dream about it some other time."
     if second:
         if "quietround" in question:
@@ -166,8 +180,12 @@ def chat_completions(who):
     status, reply = _dreamer_reply(who, system, body["messages"][-1]["content"])
     if status != 200:
         return jsonify(reply), status
+    finish = "stop"
+    if isinstance(reply, tuple):
+        reply, finish = reply
+    STATS["last_max_tokens"] = body.get("max_tokens") or body.get("max_completion_tokens")
     return jsonify({"id": "c1", "object": "chat.completion", "created": 1, "model": body.get("model"),
-                    "choices": [{"index": 0, "finish_reason": "stop",
+                    "choices": [{"index": 0, "finish_reason": finish,
                                  "message": {"role": "assistant", "content": reply}}],
                     "usage": {"prompt_tokens": 1200, "completion_tokens": 300, "total_tokens": 1500}})
 

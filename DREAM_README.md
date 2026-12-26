@@ -75,8 +75,14 @@ the question box. `DREAM_SERVICES` can leave a service out altogether.
 
 ## When something goes wrong
 
-- **A dreamer gives no answer** (its service is down, out of credit, or answers
-  with something unreadable): the others carry on, and the entry names who was
+- **A dreamer's answer cannot be read** (added the afternoon of 26 December,
+  after DeepSeek did this in two of the first four real dreams): the dreamer
+  is asked once more, with twice the room and a request to keep it short. If
+  it still fails, "Read the dreams" says which of three things went wrong (the
+  answer was cut off, it was empty, or it was not in the shape asked for) and
+  shows the first part of what it sent. The same goes to the Render log.
+- **A dreamer gives no answer at all** (its service is down or out of credit):
+  it is not asked again. The others carry on, and the entry names who was
   silent and why. Only dreamers who dreamed take part in the argument.
 - **Fewer than two dreamers answer:** nothing is sent to the judge, and the entry
   says who failed and why.
@@ -151,13 +157,14 @@ Unlike the fact-checker's panel, the dreamers are not limited by
 
 Tested 26 December 2026, all passing:
 
-- 39 server tests against PostgreSQL 16 with this repo's libraries and the real
+- 42 server tests against PostgreSQL 16 with this repo's libraries and the real
   AI libraries pointed at a stand-in service: the passcode on every route and
   its two fallbacks; where each dreamer runs, including when a service is
   missing; a whole dream; that round one is dreamed alone (no dreamer is sent
   another's dream); that round two shows the others; that the judge sees both
-  rounds and is not given web search; a garbling service; a service out of
-  credit; too few dreams; a silent second round; a judge that fails and "try
+  rounds and is not given web search; a garbling service; an unreadable answer being
+  asked for again (and used, or reported as cut off, empty or the wrong shape);
+  a service out of credit; too few dreams; a silent second round; a judge that fails and "try
   again" (the dreamers are not asked twice, and failed judge calls are still
   counted in the cost); a rejected key; bad questions, dreamers and ideas; one
   dream at a time; the daily cap; no keys; Jim's answer reaching the next dream;
@@ -166,7 +173,7 @@ Tested 26 December 2026, all passing:
   carrying on from the unfinished step; a stuck dream being failed; housekeeping
   never touching the journal; replies in slightly wrong shapes still being
   read; and the real helper process end to end.
-- 60 page checks in a real Chromium browser, served by gunicorn with this repo's
+- 61 page checks in a real Chromium browser, served by gunicorn with this repo's
   `gunicorn.conf.py` and the real helper process: the passcode, a dream watched
   step by step, the entry, the answer, reading the dreams, copying, a reload,
   the failure cases and "Send to the judge again", the dreamers and idea tabs,

@@ -2,7 +2,7 @@
 The Dream Team — server tests
 File: tests/dream/test_dream_server.py
 Created: December 26, 2026
-Last Updated: December 26, 2026 — Initial implementation
+Last Updated: December 26, 2026 (afternoon) — an unreadable answer is asked for again, and says why
 
 PURPOSE:
     End-to-end tests of routes/dream.py, dream_engine.py and dream_runner.py
@@ -422,12 +422,66 @@ def test_one_service_failing_does_not_sink_the_dream(web):
     _id, session = dreamed(web, question)
     after = stub_stats()
     failed = {row["name"]: row["error"] for row in session["round1"] if not row["ok"]}
-    assert failed == {"Pip": "its answer could not be read", "Sal": "its answer could not be read"}
-    assert after["round1_calls"] - before["round1_calls"] == 5
+    shape = "its answer was not in the shape asked for (asked twice)"
+    assert failed == {"Pip": shape, "Sal": shape}
+    pip = session["round1"][0]
+    assert pip["calls"] == 2 and pip["sent"] == "Happy to dream about it some other time."
+    assert pip["input_tokens"] == 2400                                    # both tries are counted
+    assert after["round1_calls"] - before["round1_calls"] == 7           # five, and the two who were asked again
+    assert session["usage"]["dreamers"]["calls"] == 10                   # 7 in round one, 3 in round two
     assert after["round2_calls"] - before["round2_calls"] == 3      # only those who dreamed argue
     assert [row["name"] for row in session["round2"]] == ["Nora", "Dex", "Walt"]
     assert session["entry"]["headline"] == "Scripted headline: 3 dreamers answered."
     assert "Pip (The bored twelve-year-old): gave no answer." in stub_stats()["judge_last"][-1]["messages"][0]["content"]
+
+
+def test_an_unreadable_answer_is_asked_for_again_and_then_used(web):
+    question = "garbleonce what would bring a learner back?"
+    before = stub_stats()
+    _id, session = dreamed(web, question)
+    after = stub_stats()
+    assert all(row["ok"] for row in session["round1"]) and all(row["ok"] for row in session["round2"])
+    pip = session["round1"][0]
+    assert pip["calls"] == 2 and "error" not in pip and "sent" not in pip
+    assert pip["dream"].startswith("Pip dreams about") and pip["input_tokens"] == 2400
+    assert [row["calls"] for row in session["round1"]] == [2, 1, 1, 2, 1]      # only the DeepSeek pair was asked again
+    assert after["second_tries"] - before["second_tries"] == 4            # Pip and Sal, in both rounds
+    assert session["usage"]["dreamers"]["calls"] == 14
+    assert session["entry"]["headline"] == "Scripted headline: 5 dreamers answered."
+    second = [row for row in calls_for(question, 1) if row["name"] == "Pip"][-1]["user"]
+    assert second.endswith("Keep it short so that it is not cut off.") and "<jims_idea>" in second
+    assert after["last_max_tokens"] in (4000, 8000)
+
+
+def test_a_cut_off_or_empty_answer_says_so(web):
+    _id, session = dreamed(web, "cutoff what would bring a learner back?")
+    pip = session["round1"][0]
+    assert not pip["ok"] and pip["error"] == "its answer was cut off before it finished (asked twice)"
+    assert pip["sent"].startswith('{"dream": "Pip starts to dream about a kitchen') and pip["calls"] == 2
+    assert stub_stats()["last_max_tokens"] in (4000, 8000)
+    _id, session = dreamed(web, "emptyreply what would bring a learner back?")
+    sal = session["round1"][3]
+    assert not sal["ok"] and sal["error"] == "it sent back an empty answer (asked twice)" and sal["sent"] == ""
+    # a service that fails outright is not asked again: asking again would not help
+    _id, session = dreamed(web, "geminidown what would make it feel real?")
+    nora = session["round1"][1]
+    assert nora["error"] == "its account is out of credit" and nora["calls"] == 1 and "sent" not in nora
+
+
+def test_the_second_try_gets_twice_the_room(web, monkeypatch):
+    seen = []
+    real = engine._ask_service
+
+    def watch(key, model, system, user_text, max_tokens=engine.DREAMER_MAX_TOKENS):
+        seen.append((key, max_tokens, user_text.endswith(engine.TRY_AGAIN)))
+        return real(key, model, system, user_text, max_tokens=max_tokens)
+
+    monkeypatch.setattr(engine, "_ask_service", watch)
+    dreamed(web, "garbleonce what should the first minute show?")
+    firsts = [row for row in seen if not row[2]]
+    seconds = [row for row in seen if row[2]]
+    assert len(firsts) == 10 and all(row[1] == 4000 for row in firsts)
+    assert len(seconds) == 4 and all(row[0] == "deepseek" and row[1] == 8000 for row in seconds)
 
 
 def test_out_of_credit_is_reported_plainly(web):

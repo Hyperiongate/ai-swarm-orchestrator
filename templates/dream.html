@@ -5,6 +5,10 @@
   File: templates/dream.html   (served at /dream by routes/dream.py)
 
   CHANGE NOTES
+  2026-12-26  (afternoon) A dreamer whose answer could not be used now shows
+              why (cut off, empty, or not in the shape asked for, and whether
+              it was asked twice) and the first part of what it actually sent,
+              under "Read the dreams". Nothing else on the page changed.
   2026-12-26  First version (Jim's idea of December 26, 2026: named dreamers
               with their own points of view, on the cheap AI services, with a
               better model as the judge).
@@ -773,6 +777,7 @@ footer { color: var(--muted); font-size: 13px; padding: 20px 0 40px; }
           el("b", {}, first.name), el("span", { class: "small" }, [first.role, first.service, first.model].filter(Boolean).join(" · "))));
       if (!first.ok) {
         card.append(el("p", { class: "silent" }, "Gave no answer: " + (first.error || "unknown reason") + "."));
+        if (first.sent) card.append(el("p", { class: "small" }, "What it sent: “" + first.sent + "”"));
       } else {
         card.append(el("p", {}, first.dream));
         if (first.ideas.length) card.append(el("ul", {}, first.ideas.map((i) => el("li", {}, el("b", {}, i.title + ": "), i.idea))));
@@ -786,6 +791,7 @@ footer { color: var(--muted); font-size: 13px; padding: 20px 0 40px; }
           card.append(el("p", { class: "small", style: "margin-top:10px" }, "In the argument:"), el("ul", {}, lines));
         } else if (second) {
           card.append(el("p", { class: "small silent" }, "Said nothing in the argument: " + (second.error || "unknown reason") + "."));
+          if (second.sent) card.append(el("p", { class: "small" }, "What it sent: “" + second.sent + "”"));
         }
       }
       box.append(card);
