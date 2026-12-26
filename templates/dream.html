@@ -1,0 +1,849 @@
+<!doctype html>
+<!--
+  The Dream Team - the page
+
+  File: templates/dream.html   (served at /dream by routes/dream.py)
+
+  CHANGE NOTES
+  2026-12-26  First version (Jim's idea of December 26, 2026: named dreamers
+              with their own points of view, on the cheap AI services, with a
+              better model as the judge).
+              - Dream tab: type or say a question, press Start. The page shows
+                the three steps as they happen (dream alone, argue, the judge)
+                and each dreamer's state. The finished entry opens at the top
+                of the journal.
+              - A journal entry shows the judge's one line, the top three ideas
+                (ranked, with who they came from, why, and a first small step),
+                what the dreamers agreed on, where they fought, one idea that
+                sounds wrong but might be right, what was thrown out, and the
+                judge's question for Jim with a box for his answer. The answer
+                is handed to the dreamers next time.
+              - "Copy for Claude" puts the entry on the clipboard as plain
+                text, to paste into a chat. "Read the dreams" shows what every
+                dreamer actually said in both rounds.
+              - A failed dream keeps its dreams; "Send to the judge again" does
+                not ask (or pay) the dreamers twice.
+              - The dreamers tab: rename them, change their points of view,
+                choose where each runs, add or remove, or go back to the
+                original five.
+              - The idea tab: the text every dreamer is given.
+              - Same passcode pattern, fonts and colours as the Humanity Index.
+                If this browser session already unlocked the Humanity Index,
+                that passcode is tried first.
+              - Sent as a plain file, not through the template engine.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>The Dream Team</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --sky: #eceaf4;
+  --panel: #ffffff;
+  --ink: #1d1b33;
+  --muted: #5d5a78;
+  --line: #d9d5e8;
+  --dream: #5746c4;
+  --dream-soft: #e6e1fa;
+  --green: #23845a;
+  --green-soft: #dcefe4;
+  --amber: #c9821a;
+  --amber-soft: #fbeed8;
+  --red: #b4483c;
+  --red-soft: #f6e0dc;
+  --focus: #3a55c9;
+  --on-dream: #ffffff;
+  --display: "Bricolage Grotesque", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sky: #12111f; --panel: #1b1a2e; --ink: #ecebf7; --muted: #a7a4c2; --line: #33304d;
+    --dream: #a99cf5; --dream-soft: #2a2550; --green: #5cc590; --green-soft: #183829;
+    --amber: #f0b24f; --amber-soft: #3a2c14; --red: #e98a7e; --red-soft: #3d201c;
+    --focus: #9fb1ff; --on-dream: #17143a;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--sky); color: var(--ink); font: 17px/1.55 var(--body); }
+a { color: var(--focus); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+.hidden { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---------- header ---------- */
+header.top { padding: 22px 0 8px; }
+header.top .wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.brand { font-family: var(--display); font-weight: 750; font-size: 22px; letter-spacing: -0.01em; margin-right: auto; }
+.brand span { color: var(--dream); }
+nav.tabs { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px; }
+nav.tabs button { border: 0; background: transparent; padding: 7px 16px; border-radius: 999px; cursor: pointer; color: var(--muted); }
+nav.tabs button[aria-selected="true"] { background: var(--ink); color: var(--sky); }
+@media (max-width: 600px) {
+  nav.tabs { width: 100%; }
+  nav.tabs button { padding: 7px 10px; flex: 1 1 auto; }
+}
+
+/* ---------- shared ---------- */
+.view { padding-top: 30px; padding-bottom: 60px; }      /* top and bottom only: .wrap supplies the side gutter */
+.view h1 { font-family: var(--display); font-weight: 780; font-size: clamp(32px, 5.6vw, 54px); line-height: 1.04; letter-spacing: -0.025em; margin: 0 0 12px; max-width: 18ch; }
+.view h2 { font-family: var(--display); font-weight: 740; font-size: 26px; letter-spacing: -0.015em; margin: 44px 0 6px; }
+.lead { color: var(--muted); margin: 0 0 22px; max-width: 66ch; }
+.btn { border: 0; border-radius: 12px; padding: 14px 22px; cursor: pointer; font-weight: 700; background: var(--ink); color: var(--sky); }
+.btn.go { background: var(--dream); color: var(--on-dream); }
+.btn.quiet { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 400; padding: 9px 14px; }
+.btn.danger { color: var(--red); }
+.btn:disabled { opacity: .55; cursor: default; }
+.notice { margin: 20px 0; padding: 14px 16px; border-radius: 12px; background: var(--red-soft); color: var(--ink); border-left: 4px solid var(--red); }
+.notice.calm { background: var(--amber-soft); border-left-color: var(--amber); }
+.small { font-size: 14px; color: var(--muted); }
+.said { font-size: 14px; color: var(--green); font-weight: 700; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 22px; }
+
+/* ---------- asking ---------- */
+.askbox { display: flex; gap: 10px; flex-wrap: wrap; }
+.askbox textarea {
+  flex: 1 1 420px; min-width: 0; font-size: 19px; padding: 14px 16px; border-radius: 14px; resize: vertical;
+  border: 2px solid var(--line); background: var(--panel); min-height: 62px; line-height: 1.35;
+}
+.askbox textarea:focus { border-color: var(--focus); outline: none; }
+.mic { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; width: 52px; flex: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.mic svg { width: 22px; height: 22px; fill: currentColor; }
+.mic.listening { background: var(--red); border-color: var(--red); color: #fff; }
+.examples { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.examples button { border: 1px dashed var(--line); background: transparent; border-radius: 999px; padding: 6px 13px; cursor: pointer; color: var(--muted); font-size: 15px; text-align: left; }
+.examples button:hover { border-style: solid; color: var(--ink); }
+.tonight { margin: 18px 0 0; font-size: 15px; color: var(--muted); max-width: 70ch; }
+.tonight b { color: var(--ink); font-weight: 700; }
+
+/* ---------- a dream in progress ---------- */
+.progresscard { margin: 26px 0 0; }
+.progresshead { display: flex; gap: 18px; align-items: center; }
+.pulse { width: 46px; height: 46px; flex: none; position: relative; }
+.pulse i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--dream); animation: grow 2.4s ease-out infinite; }
+.pulse i:nth-child(2) { animation-delay: .8s; } .pulse i:nth-child(3) { animation-delay: 1.6s; }
+@keyframes grow { from { transform: scale(.15); opacity: 1; } to { transform: scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pulse i { animation: none; opacity: .6; } .pulse i:nth-child(2) { transform: scale(.6); } .pulse i:nth-child(3) { transform: scale(.3); } }
+.progresshead p { margin: 0; font-weight: 700; } .progresshead small { color: var(--muted); }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0 14px; padding: 0; list-style: none; }
+.steps li { padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); font-size: 15px; color: var(--muted); }
+.steps li b { display: block; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; }
+.steps li.now { border-color: var(--dream); background: var(--dream-soft); color: var(--ink); }
+.steps li.done { color: var(--ink); border-color: var(--green); }
+.steps li.done b::after { content: "  done"; color: var(--green); }
+@media (max-width: 560px) { .steps { grid-template-columns: 1fr; } }
+.team { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+.team li { display: flex; align-items: center; gap: 9px; padding: 6px 12px 6px 6px; border-radius: 999px; border: 1px solid var(--line); font-size: 15px; background: var(--panel); }
+.face { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-family: var(--display); font-weight: 760; font-size: 15px; background: var(--dream-soft); color: var(--dream); flex: none; }
+.team small { color: var(--muted); }
+.team li.ok { border-color: var(--green); } .team li.ok small { color: var(--green); }
+.team li.bad { border-color: var(--red); } .team li.bad small { color: var(--red); }
+.team li.busy small::after { content: "…"; }
+
+/* ---------- the journal ---------- */
+.entry { margin-top: 14px; padding: 0; overflow: hidden; }
+.entryhead { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: baseline; background: none; border: 0; padding: 18px 22px; cursor: pointer; text-align: left; }
+.entryhead .when { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 700; grid-column: 1 / -1; }
+.entryhead .q { font-family: var(--display); font-weight: 700; font-size: 20px; letter-spacing: -0.01em; line-height: 1.2; }
+.entryhead .line { grid-column: 1 / -1; color: var(--muted); font-size: 15px; }
+.entryhead .openmark { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.tag { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 999px; font-weight: 700; letter-spacing: .02em; }
+.tag.failed { background: var(--red-soft); color: var(--red); }
+.tag.running { background: var(--dream-soft); color: var(--dream); }
+.tag.answer { background: var(--amber-soft); color: var(--amber); }
+.entrybody { padding: 0 22px 22px; border-top: 1px solid var(--line); }
+.headline { font-family: var(--display); font-weight: 720; font-size: clamp(22px, 3.4vw, 30px); line-height: 1.16; letter-spacing: -0.02em; margin: 22px 0 6px; max-width: 30ch; }
+.entrybody h3 { font-family: var(--display); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin: 30px 0 10px; }
+.topthree { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.topthree li { display: grid; grid-template-columns: 54px 1fr; gap: 6px 14px; padding: 16px; border-radius: 14px; background: var(--sky); }
+.rank { font-family: var(--display); font-weight: 800; font-size: 44px; line-height: .9; color: var(--dream); font-variant-numeric: tabular-nums; }
+.topthree h4 { font-family: var(--display); font-size: 21px; font-weight: 730; margin: 0 0 4px; letter-spacing: -0.01em; line-height: 1.2; }
+.topthree p { margin: 0 0 8px; max-width: 66ch; }
+.from { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 8px; }
+.from span { font-size: 13px; padding: 1px 9px; border-radius: 999px; background: var(--dream-soft); color: var(--dream); font-weight: 700; }
+.kv { font-size: 15px; margin: 0 0 4px !important; } .kv b { font-weight: 700; }
+@media (max-width: 520px) { .topthree li { grid-template-columns: 1fr; } .rank { font-size: 32px; } }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+.plainlist { margin: 0; padding-left: 20px; } .plainlist li { margin: 0 0 6px; max-width: 66ch; }
+.longshot { padding: 14px 16px; border-radius: 14px; background: var(--amber-soft); border-left: 4px solid var(--amber); max-width: 70ch; }
+.longshot p { margin: 0 0 4px; }
+.forjim { margin-top: 30px; padding: 18px; border-radius: 16px; border: 2px solid var(--dream); background: var(--dream-soft); }
+.forjim h3 { margin: 0 0 6px; color: var(--dream); }
+.forjim .ask { font-family: var(--display); font-size: 21px; font-weight: 700; line-height: 1.25; margin: 0 0 12px; max-width: 40ch; }
+.forjim textarea { width: 100%; min-height: 84px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); resize: vertical; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.entryfoot { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--line); }
+.entryfoot .row { margin-top: 0; }
+.cost { margin: 12px 0 0; }
+.dreams { margin-top: 18px; display: grid; gap: 12px; }
+.voice { padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); }
+.voice header { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.voice header b { font-family: var(--display); font-size: 18px; }
+.voice p { margin: 0 0 8px; max-width: 70ch; }
+.voice ul { margin: 0 0 8px; padding-left: 20px; } .voice li { margin-bottom: 4px; max-width: 68ch; }
+.voice .silent { color: var(--red); }
+
+/* ---------- the dreamers and the idea ---------- */
+.dreamer { margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.dreamer label { display: block; font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+.dreamer input, .dreamer select, .dreamer textarea, #brief { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--sky); }
+.dreamer textarea { min-height: 96px; resize: vertical; }
+.dreamer .wide { grid-column: 1 / -1; }
+.dreamer .foot { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 640px) { .dreamer { grid-template-columns: 1fr; } }
+#brief { min-height: 420px; resize: vertical; background: var(--panel); line-height: 1.5; padding: 16px; border-radius: 14px; }
+
+/* ---------- passcode ---------- */
+dialog { border: 1px solid var(--line); border-radius: 16px; padding: 24px; background: var(--panel); color: var(--ink); max-width: 380px; width: calc(100% - 32px); }
+dialog::backdrop { background: rgba(20, 15, 50, .5); }
+dialog input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--sky); margin: 10px 0 14px; }
+footer { color: var(--muted); font-size: 13px; padding: 20px 0 40px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">The Dream <span>Team</span></div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" data-view="dream" aria-selected="true">Dream</button>
+      <button role="tab" data-view="dreamers" aria-selected="false">The dreamers</button>
+      <button role="tab" data-view="idea" aria-selected="false">The idea</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap"><div id="pagenotice" class="notice hidden" role="alert"></div></div>
+
+  <section id="view-dream" class="wrap view" aria-labelledby="dream-h">
+    <h1 id="dream-h">What should they dream about?</h1>
+    <p class="lead">Your dreamers each think about your idea on their own, then argue with each other. A judge reads all of it and writes you one journal entry: the three best ideas, and one question for you. Nothing gets built. It takes two to five minutes and costs cents, not dollars.</p>
+    <form class="askbox" id="askform">
+      <label class="sr" for="q">The question for the dreamers</label>
+      <textarea id="q" maxlength="600" rows="2" placeholder="e.g. What would make a learner come back on day four?"></textarea>
+      <button class="mic" type="button" id="askmic" aria-label="Speak your question"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1A7 7 0 0 0 19 12h-2z"/></svg></button>
+      <button class="btn go" id="askbtn" type="submit">Start the dream</button>
+    </form>
+    <div class="examples" id="examples" aria-label="Try one of these"></div>
+    <p class="tonight" id="tonight"></p>
+    <p class="small" style="max-width:70ch;margin-top:8px">The dreamers run on other companies' AI services, and DeepSeek's is in China. Put nothing in the question or the idea about real learners, clients or children.</p>
+    <div id="askerror" class="notice hidden" role="alert"></div>
+
+    <div id="progress" class="card progresscard hidden" role="status" aria-live="polite"></div>
+
+    <h2 id="journal-h">The journal</h2>
+    <p class="lead" id="journal-lead">Every dream is kept here, newest first.</p>
+    <div id="journal"></div>
+  </section>
+
+  <section id="view-dreamers" class="wrap view hidden" aria-labelledby="dreamers-h">
+    <h1 id="dreamers-h">The dreamers</h1>
+    <p class="lead">Each dreamer is a cheap AI model playing a character. The name and the point of view are what make them think differently, so make them as different from each other as you can. Mixing the services helps too: five dreamers on one service tend to have the same ideas.</p>
+    <div id="rosterbox"></div>
+    <div class="row" style="margin-top:18px">
+      <button class="btn quiet" type="button" id="adddreamer">Add a dreamer</button>
+      <button class="btn go" type="button" id="saveroster">Save the team</button>
+      <button class="btn quiet" type="button" id="resetroster">Back to the original five</button>
+      <span class="said hidden" id="rostersaid" role="status"></span>
+    </div>
+    <div id="rostererror" class="notice hidden" role="alert"></div>
+  </section>
+
+  <section id="view-idea" class="wrap view hidden" aria-labelledby="idea-h">
+    <h1 id="idea-h">The idea</h1>
+    <p class="lead">This is what every dreamer is given before the question. Change it as your thinking changes. Rules you set here are respected by the dreamers and enforced by the judge.</p>
+    <label class="sr" for="brief">The idea the dreamers are given</label>
+    <textarea id="brief" maxlength="6000"></textarea>
+    <p class="small" id="briefcount"></p>
+    <div class="row">
+      <button class="btn go" type="button" id="savebrief">Save the idea</button>
+      <button class="btn quiet" type="button" id="resetbrief">Back to the original</button>
+      <span class="said hidden" id="briefsaid" role="status"></span>
+    </div>
+    <div id="brieferror" class="notice hidden" role="alert"></div>
+  </section>
+</main>
+
+<footer class="wrap">The dreamers are AI models playing characters, not real people. What they agree on is a guess worth testing, not evidence. Costs shown are estimates; each AI company's own invoice is the real figure.</footer>
+
+<dialog id="passdlg">
+  <form method="dialog" id="passform">
+    <h3 style="margin:0 0 4px;font-family:var(--display)">Passcode</h3>
+    <p id="passmsg" style="margin:0;color:var(--muted)">This page is private. Enter the passcode once for this browser session.</p>
+    <label class="sr" for="passin">Passcode</label>
+    <input id="passin" type="password" autocomplete="current-password">
+    <button class="btn" type="submit">Unlock</button>
+  </form>
+</dialog>
+
+<script>
+(function () {
+  "use strict";
+
+  // ------------------------------------------------------------------ helpers
+  const $ = (id) => document.getElementById(id);
+  function el(tag, attrs, ...kids) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      node.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return node;
+  }
+  function store(kind, key, value) {
+    try {
+      const s = kind === "session" ? sessionStorage : localStorage;
+      if (value === undefined) return s.getItem(key);
+      s.setItem(key, value);
+    } catch (e) { return null; }
+  }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function notice(id, text, calm) {
+    const box = $(id);
+    box.textContent = text || "";
+    box.classList.toggle("calm", !!calm);
+    box.classList.toggle("hidden", !text);
+  }
+  function say(id, text) {
+    const box = $(id);
+    box.textContent = text;
+    box.classList.remove("hidden");
+    clearTimeout(box._timer);
+    box._timer = setTimeout(() => box.classList.add("hidden"), 6000);
+  }
+  function howLong(seconds) {
+    seconds = Math.max(0, Math.round(seconds));
+    if (seconds < 60) return seconds + " seconds";
+    const m = Math.floor(seconds / 60), s = seconds % 60;
+    return m + (m === 1 ? " minute" : " minutes") + (s ? " " + s + " seconds" : "");
+  }
+  function money(dollars) {
+    if (!dollars) return "nothing";
+    if (dollars < 0.01) return "under a cent";
+    if (dollars < 1) { const c = Math.round(dollars * 100); return "about " + c + (c === 1 ? " cent" : " cents"); }
+    return "about $" + dollars.toFixed(2);
+  }
+
+  // ------------------------------------------------------------------ API
+  let passcode = store("session", "dream-pass") || store("session", "humanity-pass") || "";
+  async function api(path, body) {
+    for (let tries = 0; tries < 3; tries++) {
+      const opts = { method: body === undefined ? "GET" : "POST", headers: { "X-App-Passcode": passcode } };
+      if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+      let res;
+      try { res = await fetch(path, opts); }
+      catch (e) { throw new Error("The page could not reach the server. Check the connection and try again."); }
+      let data = {};
+      try { data = await res.json(); } catch (e) { /* not JSON */ }
+      if (res.status === 401) {
+        const got = await askPasscode(data.error || "Passcode needed.");
+        if (!got) throw new Error(data.error || "Passcode needed.");
+        continue;
+      }
+      if (!res.ok) throw new Error(data.error || ("The server answered " + res.status + "."));
+      return data;
+    }
+    throw new Error("Passcode not accepted.");
+  }
+  function askPasscode(message) {
+    return new Promise((resolve) => {
+      const dlg = $("passdlg");
+      $("passmsg").textContent = message === "Passcode needed." && passcode
+        ? "That passcode was not accepted. Try again." : message;
+      $("passin").value = "";
+      const done = () => {
+        dlg.removeEventListener("close", done);
+        const v = $("passin").value.trim();
+        if (v) { passcode = v; store("session", "dream-pass", v); resolve(true); } else resolve(false);
+      };
+      dlg.addEventListener("close", done);
+      dlg.showModal();
+    });
+  }
+
+  // ------------------------------------------------------------------ state
+  const state = {
+    setup: null,
+    journal: [],        // summaries, newest first
+    full: {},           // id -> the whole dream
+    open: {},           // id -> is the entry open
+    dreams: {},         // id -> is "Read the dreams" open
+    active: null,       // the dream running now
+    poll: 0,
+    draft: [],          // the dreamers being edited
+  };
+
+  // ------------------------------------------------------------------ tabs
+  function show(view) {
+    document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
+    ["dream", "dreamers", "idea"].forEach((v) => $("view-" + v).classList.toggle("hidden", v !== view));
+  }
+  document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+
+  // ------------------------------------------------------------------ voice
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function setupMic(button, input) {
+    if (!Recognition) { button.classList.add("hidden"); return; }
+    let rec = null;
+    button.addEventListener("click", () => {
+      if (rec) { rec.stop(); return; }
+      rec = new Recognition();
+      rec.lang = "en-US";
+      rec.interimResults = true;
+      rec.continuous = false;
+      button.classList.add("listening");
+      button.setAttribute("aria-label", "Listening. Press to stop");
+      rec.onresult = (ev) => {
+        let text = "";
+        for (const r of ev.results) text += r[0].transcript;
+        input.value = text;
+      };
+      rec.onerror = (ev) => {
+        if (ev.error === "not-allowed") notice("askerror", "The browser was not allowed to use the microphone. Allow it in the address bar, then try again.");
+      };
+      rec.onend = () => {
+        rec = null;
+        button.classList.remove("listening");
+        button.setAttribute("aria-label", "Speak your question");
+        input.focus();
+      };
+      rec.start();
+    });
+  }
+  setupMic($("askmic"), $("q"));
+
+  // ------------------------------------------------------------------ setup (the idea, the dreamers)
+  function applySetup(setup) {
+    state.setup = setup;
+    const examples = $("examples");
+    examples.replaceChildren(...setup.suggestions.map((text) =>
+      el("button", { type: "button", onclick: () => { $("q").value = text; $("q").focus(); } }, text)));
+    const placed = setup.roster.filter((d) => d.runs_on);
+    $("tonight").replaceChildren();
+    if (placed.length) {
+      $("tonight").append(el("b", {}, "Dreaming: "),
+        setup.roster.map((d) => d.name + " (" + (d.runs_on || "no service") + ")").join(", ") + ". ",
+        el("b", {}, "Judge: "), setup.judge_model + ".");
+    }
+    $("brief").value = setup.brief;
+    $("resetbrief").disabled = setup.brief_is_original;
+    countBrief();
+    state.draft = setup.roster.map((d) => ({ name: d.name, role: d.role, view: d.view, service: d.service, runs_on: d.runs_on, model: d.model }));
+    $("resetroster").disabled = setup.roster_is_original;
+    drawRoster();
+  }
+  async function loadSetup() { applySetup(await api("/api/dream/setup")); }
+
+  function countBrief() {
+    const n = $("brief").value.length;
+    $("briefcount").textContent = n.toLocaleString("en-US") + " of 6,000 characters";
+  }
+  $("brief").addEventListener("input", countBrief);
+  $("savebrief").addEventListener("click", async () => {
+    notice("brieferror", "");
+    try { applySetup(await api("/api/dream/brief", { brief: $("brief").value })); say("briefsaid", "Saved. The next dream uses it."); }
+    catch (e) { notice("brieferror", e.message); }
+  });
+  $("resetbrief").addEventListener("click", async () => {
+    notice("brieferror", "");
+    try { applySetup(await api("/api/dream/brief", { reset: true })); say("briefsaid", "Back to the original."); }
+    catch (e) { notice("brieferror", e.message); }
+  });
+
+  function drawRoster() {
+    const services = (state.setup && state.setup.services) || [];
+    const box = $("rosterbox");
+    box.replaceChildren(...state.draft.map((d, i) => {
+      const id = "d" + i;
+      const pick = el("select", { id: id + "s", onchange: (ev) => { d.service = ev.target.value; d.runs_on = ""; drawRoster(); } },
+        el("option", { value: "auto", selected: d.service === "auto" }, "Automatic (keep the team mixed)"),
+        ["deepseek", "gemini", "gpt"].map((key) => {
+          const found = services.find((s) => s.key === key);
+          const label = { deepseek: "DeepSeek", gemini: "Gemini", gpt: "GPT" }[key];
+          return el("option", { value: key, selected: d.service === key }, found ? label + " (" + found.model + ")" : label + " (no key on the server)");
+        }));
+      const runs = d.runs_on ? "Runs on " + d.runs_on + (d.model ? ", " + d.model : "") + "."
+        : (services.length ? "Save the team to see where this dreamer runs." : "No AI service is connected for dreamers.");
+      return el("div", { class: "card dreamer" },
+        el("div", {}, el("label", { for: id + "n" }, "Name"),
+          el("input", { id: id + "n", type: "text", maxlength: "30", value: d.name, oninput: (ev) => { d.name = ev.target.value; } })),
+        el("div", {}, el("label", { for: id + "r" }, "Who they are"),
+          el("input", { id: id + "r", type: "text", maxlength: "80", value: d.role, placeholder: "e.g. The skeptical parent", oninput: (ev) => { d.role = ev.target.value; } })),
+        el("div", { class: "wide" }, el("label", { for: id + "v" }, "Point of view"),
+          el("textarea", { id: id + "v", maxlength: "500", placeholder: "How do they see things? What do they care about? What annoys them?", oninput: (ev) => { d.view = ev.target.value; } }, d.view)),
+        el("div", {}, el("label", { for: id + "s" }, "Runs on"), pick),
+        el("div", { class: "foot" }, el("span", { class: "small" }, runs),
+          el("button", { class: "btn quiet danger", type: "button", disabled: state.draft.length <= 2,
+            onclick: () => { state.draft.splice(i, 1); drawRoster(); } }, "Remove " + (d.name || "this dreamer"))));
+    }));
+    $("adddreamer").disabled = state.draft.length >= 7;
+  }
+  $("adddreamer").addEventListener("click", () => {
+    state.draft.push({ name: "", role: "", view: "", service: "auto", runs_on: "", model: "" });
+    drawRoster();
+    const fields = $("rosterbox").querySelectorAll("input[id$=n]");
+    fields[fields.length - 1].focus();
+  });
+  $("saveroster").addEventListener("click", async () => {
+    notice("rostererror", "");
+    try {
+      const roster = state.draft.map((d) => ({ name: d.name, role: d.role, view: d.view, service: d.service }));
+      applySetup(await api("/api/dream/roster", { roster }));
+      say("rostersaid", "Saved. The next dream uses this team.");
+    } catch (e) { notice("rostererror", e.message); }
+  });
+  $("resetroster").addEventListener("click", async () => {
+    notice("rostererror", "");
+    try { applySetup(await api("/api/dream/roster", { reset: true })); say("rostersaid", "Back to the original five."); }
+    catch (e) { notice("rostererror", e.message); }
+  });
+
+  // ------------------------------------------------------------------ a dream in progress
+  const STAGE = {
+    queued: "Waking the dream helper…",
+    round1: "Round one: each dreamer is dreaming alone…",
+    round2: "Round two: they are reading each other's dreams and arguing…",
+    judging: "The judge is reading everything and writing your journal entry…",
+  };
+  function dreamerState(session, d) {
+    const first = (session.round1 || []).find((r) => r.name === d.name);
+    const second = (session.round2 || []).find((r) => r.name === d.name);
+    if (session.status === "queued") return ["", "waiting"];
+    if (!session.round1) return ["busy", "dreaming"];
+    if (!first || !first.ok) return ["bad", "no answer"];
+    if (!session.round2) return session.status === "round2" ? ["busy", "arguing"] : ["ok", "dreamed"];
+    return second && second.ok ? ["ok", "dreamed and argued"] : ["ok", "dreamed"];
+  }
+  function teamList(session) {
+    return el("ul", { class: "team" }, session.dreamers.map((d) => {
+      const [kind, word] = dreamerState(session, d);
+      return el("li", { class: kind }, el("span", { class: "face", "aria-hidden": "true" }, (d.name || "?").slice(0, 1).toUpperCase()),
+        el("span", {}, d.name, " ", el("small", {}, d.service + " · " + word)));
+    }));
+  }
+  function drawProgress(session) {
+    const box = $("progress");
+    if (!session || !STAGE[session.status]) { box.classList.add("hidden"); box.replaceChildren(); return; }
+    const order = ["round1", "round2", "judging"];
+    const at = order.indexOf(session.status);
+    const step = (i, label, text) => el("li", { class: i < at ? "done" : i === at ? "now" : "" }, el("b", {}, label), text);
+    box.replaceChildren(
+      el("div", { class: "progresshead" },
+        el("div", { class: "pulse", "aria-hidden": "true" }, el("i"), el("i"), el("i")),
+        el("div", {}, el("p", {}, STAGE[session.status]),
+          el("small", {}, "“" + session.question + "” · " + howLong(session.waited || 0) + " so far. You can leave this page; the dream carries on."))),
+      el("ol", { class: "steps" }, step(0, "Step 1", "Dream alone"), step(1, "Step 2", "Argue"), step(2, "Step 3", "The judge")),
+      teamList(session));
+    box.classList.remove("hidden");
+  }
+  async function follow(id) {
+    const mine = ++state.poll;
+    state.active = id;
+    $("askbtn").disabled = true;
+    let shown = false;
+    try {
+      while (mine === state.poll) {
+        const data = await api("/api/dream/session/" + id);
+        const session = data.session;
+        state.full[id] = session;
+        if (!STAGE[session.status]) {
+          drawProgress(null);
+          state.open[id] = true;
+          await loadJournal();
+          const card = document.querySelector('[data-entry="' + id + '"]');
+          if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+          break;
+        }
+        drawProgress(session);
+        if (!shown) { shown = true; $("progress").scrollIntoView({ behavior: "smooth", block: "center" }); }
+        await sleep(2500);
+      }
+    } catch (e) {
+      notice("askerror", e.message);
+      drawProgress(null);
+    } finally {
+      if (mine === state.poll) { state.active = null; $("askbtn").disabled = false; }
+    }
+  }
+  $("askform").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const question = $("q").value.trim();
+    notice("askerror", "");
+    if (!question) { notice("askerror", "Give the dreamers a question to dream on: a sentence will do."); return; }
+    $("askbtn").disabled = true;
+    try {
+      const data = await api("/api/dream/start", { question });
+      $("q").value = "";
+      await loadJournal();
+      follow(data.session_id);
+    } catch (e) {
+      notice("askerror", e.message);
+      $("askbtn").disabled = !!state.active;
+    }
+  });
+  $("q").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("askform").requestSubmit(); }
+  });
+
+  // ------------------------------------------------------------------ the journal
+  async function loadJournal() {
+    const data = await api("/api/dream/journal");
+    state.journal = data.journal || [];
+    const newest = state.journal.find((j) => j.status === "done");
+    if (newest && state.open[newest.id] === undefined && !Object.values(state.open).some(Boolean)) state.open[newest.id] = true;
+    await drawJournal();
+  }
+  async function drawJournal() {
+    const box = $("journal");
+    $("journal-lead").textContent = state.journal.length
+      ? "Every dream is kept here, newest first. Answer the judge's question before the next dream and the dreamers will build on it."
+      : "Nothing yet. Start your first dream above.";
+    const cards = [];
+    for (const item of state.journal) {
+      if (state.open[item.id] && !state.full[item.id]) {
+        try { state.full[item.id] = (await api("/api/dream/session/" + item.id)).session; }
+        catch (e) { state.open[item.id] = false; }
+      }
+      cards.push(entryCard(item));
+    }
+    box.replaceChildren(...cards);
+  }
+  async function redrawCard(id) {
+    const item = state.journal.find((j) => j.id === id);
+    const old = document.querySelector('[data-entry="' + id + '"]');
+    if (!item || !old) { await drawJournal(); return; }
+    if (state.open[id] && !state.full[id]) {
+      try { state.full[id] = (await api("/api/dream/session/" + id)).session; }
+      catch (e) { state.open[id] = false; notice("askerror", e.message); }
+    }
+    old.replaceWith(entryCard(item));
+  }
+  function entryCard(item) {
+    const open = !!state.open[item.id];
+    const running = !!STAGE[item.status];
+    const tag = item.status === "failed" ? el("span", { class: "tag failed" }, "did not finish")
+      : running ? el("span", { class: "tag running" }, "dreaming now")
+      : (item.question_for_jim && !item.answered) ? el("span", { class: "tag answer" }, "a question is waiting for you") : null;
+    const head = el("button", { class: "entryhead", type: "button", "aria-expanded": String(open),
+      onclick: () => { state.open[item.id] = !open; redrawCard(item.id); } },
+      el("span", { class: "when" }, item.date, tag ? " " : "", tag),
+      el("span", { class: "q" }, item.question),
+      el("span", { class: "openmark" }, open ? "Close" : "Open"),
+      !open && item.headline ? el("span", { class: "line" }, item.headline) : null);
+    const card = el("article", { class: "card entry", "data-entry": item.id }, head);
+    if (open && state.full[item.id]) card.append(entryBody(state.full[item.id]));
+    return card;
+  }
+  function entryBody(session) {
+    const body = el("div", { class: "entrybody" });
+    const entry = session.entry;
+    if (session.status === "failed") {
+      body.append(el("div", { class: "notice" }, session.error || "This dream did not finish."));
+      if (session.can_retry) {
+        body.append(el("div", { class: "row" },
+          el("button", { class: "btn go", type: "button", onclick: (ev) => retry(session.id, ev.target) }, "Send to the judge again"),
+          el("span", { class: "small" }, "The dreams are kept, so the dreamers are not asked or paid twice.")));
+      }
+    } else if (STAGE[session.status]) {
+      body.append(el("p", { class: "small", style: "margin-top:16px" }, STAGE[session.status]));
+    }
+    if (entry) {
+      body.append(el("p", { class: "headline" }, entry.headline));
+      body.append(el("h3", {}, "The top three, ranked"));
+      body.append(el("ol", { class: "topthree" }, entry.top_three.map((idea, i) => el("li", {},
+        el("div", { class: "rank", "aria-hidden": "true" }, String(i + 1)),
+        el("div", {},
+          el("h4", {}, idea.title),
+          idea.from.length ? el("div", { class: "from" }, idea.from.map((name) => el("span", {}, name))) : null,
+          el("p", {}, idea.idea),
+          idea.why ? el("p", { class: "kv" }, el("b", {}, "Why it matters: "), idea.why) : null,
+          idea.first_step ? el("p", { class: "kv" }, el("b", {}, "First small step: "), idea.first_step) : null)))));
+      const list = (title, items) => items && items.length
+        ? el("div", {}, el("h3", {}, title), el("ul", { class: "plainlist" }, items.map((t) => el("li", {}, t)))) : null;
+      const agreed = list("What they agreed on", entry.agreed), fought = list("Where they fought", entry.fought);
+      if (agreed || fought) body.append(el("div", { class: "two" }, agreed, fought));
+      if (entry.long_shot) {
+        body.append(el("h3", {}, "Sounds wrong, might be right"),
+          el("div", { class: "longshot" }, el("p", {}, el("b", {}, entry.long_shot.idea)),
+            el("p", {}, entry.long_shot.why, entry.long_shot.from ? " (from " + entry.long_shot.from + ")" : "")));
+      }
+      if (entry.thrown_out && entry.thrown_out.length) {
+        body.append(el("h3", {}, "Thrown out by the judge"),
+          el("ul", { class: "plainlist small" }, entry.thrown_out.map((t) => el("li", {}, el("b", {}, t.idea), t.why ? ": " + t.why : ""))));
+      }
+      if (entry.question_for_jim) body.append(forJim(session));
+    }
+    body.append(entryFoot(session));
+    return body;
+  }
+  function forJim(session) {
+    const box = el("textarea", { maxlength: "2000", "aria-label": "Your answer", placeholder: "Your answer. The dreamers are shown it next time." }, session.answer || "");
+    const said = el("span", { class: "said hidden", role: "status" });
+    const save = el("button", { class: "btn", type: "button", onclick: async () => {
+      try {
+        const data = await api("/api/dream/answer", { id: session.id, answer: box.value });
+        state.full[session.id] = data.session;
+        const item = state.journal.find((j) => j.id === session.id);
+        if (item) item.answered = !!data.session.answer;
+        const waiting = document.querySelector('[data-entry="' + session.id + '"] .tag.answer');
+        if (waiting && data.session.answer) waiting.remove();
+        said.textContent = data.session.answer ? "Saved. The dreamers will see it next time." : "Cleared.";
+        said.classList.remove("hidden");
+      } catch (e) { said.textContent = e.message; said.classList.remove("hidden"); }
+    } }, "Save my answer");
+    return el("div", { class: "forjim" }, el("h3", {}, "The judge's question for you"),
+      el("p", { class: "ask" }, session.entry.question_for_jim), box, el("div", { class: "row" }, save, said));
+  }
+  function entryFoot(session) {
+    const foot = el("div", { class: "entryfoot" });
+    const said = el("span", { class: "said hidden", role: "status" });
+    const row = el("div", { class: "row" });
+    const byhand = el("div", {});
+    const dreams = el("div", {});
+    if (session.markdown) {
+      row.append(el("button", { class: "btn quiet", type: "button", onclick: async () => {
+        const fresh = state.full[session.id] || session;
+        if (await copyText(fresh.markdown)) {
+          said.textContent = "Copied. Paste it into a chat with Claude.";
+        } else {
+          said.textContent = "The browser would not copy it. The text is below: select it and copy.";
+          byhand.replaceChildren(el("textarea", { readonly: true, "aria-label": "The entry as plain text", style: "width:100%;min-height:220px;margin-top:12px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--sky)" }, fresh.markdown));
+        }
+        said.classList.remove("hidden");
+      } }, "Copy for Claude"));
+    }
+    if (session.round1) {
+      const toggle = el("button", { class: "btn quiet", type: "button", onclick: () => {
+        state.dreams[session.id] = !state.dreams[session.id];
+        showDreams();
+      } });
+      const showDreams = () => {
+        const on = !!state.dreams[session.id];
+        toggle.textContent = on ? "Hide the dreams" : "Read the dreams";
+        toggle.setAttribute("aria-expanded", String(on));
+        dreams.replaceChildren(...(on ? [dreamsOf(session)] : []));
+      };
+      showDreams();
+      row.append(toggle);
+    }
+    let armed = false;
+    const del = el("button", { class: "btn quiet danger", type: "button", onclick: async () => {
+      if (!armed) { armed = true; del.textContent = "Press again to delete"; setTimeout(() => { armed = false; del.textContent = "Delete"; }, 4000); return; }
+      try {
+        await api("/api/dream/delete", { id: session.id });
+        if (state.active === session.id) { state.poll++; state.active = null; drawProgress(null); $("askbtn").disabled = false; }
+        delete state.full[session.id]; delete state.open[session.id];
+        await loadJournal();
+      } catch (e) { said.textContent = e.message; said.classList.remove("hidden"); }
+    } }, "Delete");
+    row.append(del, said);
+    foot.append(row);
+    const usage = session.usage;
+    if (usage) {
+      const d = usage.dreamers || {};
+      const parts = [];
+      if (usage.judge) parts.push("The judge (" + usage.judge.model + "): " + money(usage.judge.cost) + ".");
+      if (d.calls) parts.push("The dreamers: " + d.calls + " short calls, " + ((d.input_tokens || 0) + (d.output_tokens || 0)).toLocaleString("en-US") + " tokens, billed on their own accounts.");
+      if (parts.length) foot.append(el("p", { class: "small cost" }, parts.join(" ")));
+    }
+    foot.append(byhand, dreams);
+    return foot;
+  }
+  function dreamsOf(session) {
+    const box = el("div", { class: "dreams" });
+    for (const first of session.round1) {
+      const second = (session.round2 || []).find((r) => r.name === first.name);
+      const card = el("div", { class: "voice" },
+        el("header", {}, el("span", { class: "face", "aria-hidden": "true" }, first.name.slice(0, 1).toUpperCase()),
+          el("b", {}, first.name), el("span", { class: "small" }, [first.role, first.service, first.model].filter(Boolean).join(" · "))));
+      if (!first.ok) {
+        card.append(el("p", { class: "silent" }, "Gave no answer: " + (first.error || "unknown reason") + "."));
+      } else {
+        card.append(el("p", {}, first.dream));
+        if (first.ideas.length) card.append(el("ul", {}, first.ideas.map((i) => el("li", {}, el("b", {}, i.title + ": "), i.idea))));
+        if (first.worry) card.append(el("p", { class: "small" }, "Worry: " + first.worry));
+        if (second && second.ok) {
+          const lines = [];
+          for (const a of second.agree) lines.push(el("li", {}, el("b", {}, "Agrees with " + a.with + ": "), a.idea + ". " + a.why));
+          for (const a of second.disagree) lines.push(el("li", {}, el("b", {}, "Disagrees with " + a.with + ": "), a.idea + ". " + a.why));
+          if (second.build) lines.push(el("li", {}, el("b", {}, "Better idea, " + second.build.title + ": "), second.build.idea));
+          if (second.changed_mind) lines.push(el("li", {}, el("b", {}, "Changed mind: "), second.changed_mind));
+          card.append(el("p", { class: "small", style: "margin-top:10px" }, "In the argument:"), el("ul", {}, lines));
+        } else if (second) {
+          card.append(el("p", { class: "small silent" }, "Said nothing in the argument: " + (second.error || "unknown reason") + "."));
+        }
+      }
+      box.append(card);
+    }
+    return box;
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall through */ }
+    try {
+      const area = el("textarea", { style: "position:fixed;left:-9999px;top:0" }, text);
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
+  async function retry(id, button) {
+    button.disabled = true;
+    try {
+      await api("/api/dream/retry", { id });
+      delete state.full[id];
+      await loadJournal();
+      follow(id);
+    } catch (e) { notice("askerror", e.message); button.disabled = false; }
+  }
+
+  // ------------------------------------------------------------------ start
+  async function init() {
+    let health;
+    try { health = await (await fetch("/api/dream/health", { headers: { "X-App-Passcode": passcode } })).json(); }
+    catch (e) { notice("pagenotice", "The page could not reach the server. Check the connection and reload."); return; }
+    if (health.engine !== "ok" || health.database !== "ok") {
+      notice("pagenotice", "The Dream Team is not working on the server right now. The details are in the Render log.");
+      return;
+    }
+    if (!health.passcode_set) {
+      notice("pagenotice", "No passcode has been set for the Dream Team, so it is locked. In Render > Environment, add DREAM_PASSCODE, then redeploy.");
+      $("askbtn").disabled = true;
+      return;
+    }
+    const missing = [];
+    if (!health.judge_ready) missing.push("The judge has no key: check ANTHROPIC_API_KEY in Render.");
+    if (!health.services.length) missing.push("No AI service is connected for the dreamers: the Swarm needs DEEPSEEK_API_KEY, GOOGLE_API_KEY or OPENAI_API_KEY in Render.");
+    if (missing.length) notice("pagenotice", missing.join(" "), true);
+    if (!health.passcode_ok) {
+      const got = await askPasscode("This page is private. Enter the passcode once for this browser session.");
+      if (!got) { notice("pagenotice", "This page is private. Reload and enter the passcode to use it."); return; }
+    }
+    try {
+      await loadSetup();
+      await loadJournal();
+      if (state.setup.active) follow(state.setup.active);
+    } catch (e) { notice("pagenotice", e.message); }
+  }
+  init();
+})();
+</script>
+</body>
+</html>
+<!-- I did no harm and this file is not truncated. -->

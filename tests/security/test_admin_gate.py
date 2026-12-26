@@ -2,7 +2,7 @@
 Admin Gate — tests against the whole Swarm app
 File: tests/security/test_admin_gate.py
 Created: November 11, 2026
-Last Updated: December 22, 2026 — the guide-download form is public; the leads views are private
+Last Updated: December 26, 2026 — the Dream Team is on the list of pages with their own login
 
 PURPOSE:
     Starts the real app.py and checks swarm_security.py against every route the
@@ -132,7 +132,7 @@ def test_only_the_intended_routes_are_open_without_the_passcode():
     ]
     assert sorted({path for _m, path, _e, kind in ROUTES if kind == "service_open"}) == ["/api/survey/norm/search"]
     own = {endpoint.split(".")[0] for _m, _p, endpoint, kind in ROUTES if kind == "own_login"}
-    assert own == {"survey_admin", "survey_respondent", "factcheck", "humanity"}
+    assert own == {"survey_admin", "survey_respondent", "factcheck", "humanity", "dream"}
 
 
 def test_performance_dashboard_is_private_and_carries_no_pin_or_key(locked):
@@ -236,6 +236,9 @@ def test_public_pages_still_open_when_locked(locked):
     assert locked.get("/survey/admin").status_code == 200          # its own login page
     assert locked.get("/factcheck").status_code == 200
     assert locked.get("/api/factcheck/health").status_code == 200
+    assert locked.get("/dream").status_code == 200                 # its own passcode; the API below stays locked
+    assert locked.get("/api/dream/health").status_code == 200
+    assert locked.get("/api/dream/journal").status_code == 401
     assert locked.get("/no/such/address").status_code == 404       # unknown addresses are not turned into 401s
     assert locked.options("/api/newsletter/subscribers").status_code == 200
 

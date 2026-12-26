@@ -2,7 +2,7 @@
 AI SWARM ORCHESTRATOR - Admin Gate (one passcode for everything that is not public)
 File: swarm_security.py
 Created: November 11, 2026
-Last Updated: December 22, 2026 — the guide-download form on shift-work.com is public
+Last Updated: December 26, 2026 — the Dream Team has its own passcode
 
 PURPOSE:
     Until now only Survey admin and the Part Time Tracker had logins. Everything
@@ -55,6 +55,9 @@ ENVIRONMENT:
     SECRET_KEY             unchanged in meaning; see session_secret_key().
 
 CHANGELOG:
+- December 26, 2026: 'dream' (the Dream Team, routes/dream.py) added to
+  OWN_LOGIN_BLUEPRINTS. It checks its own passcode (DREAM_PASSCODE, or
+  HUMANITY_PASSCODE, or FACTCHECK_PASSCODE). One line; nothing else changed.
 - December 22, 2026: 'site_leads.guide_download' (POST /api/site-leads/guide-download,
   routes/site_leads.py) added to PUBLIC_ENDPOINTS. It is called by the email
   form in front of the guide PDFs on shift-work.com, in visitors' browsers.
@@ -128,7 +131,7 @@ PUBLIC_ENDPOINTS = {
 PUBLIC_BLUEPRINTS = {'assessment', 'assessment_ai', 'assessment_pdf'}
 
 # Blueprints that check their own login. The gate stays out of their way.
-OWN_LOGIN_BLUEPRINTS = {'survey_admin', 'factcheck', 'humanity'}
+OWN_LOGIN_BLUEPRINTS = {'survey_admin', 'factcheck', 'humanity', 'dream'}
 OWN_LOGIN_BLUEPRINT_PREFIXES = ()                  # none now (was the Part Time Tracker, removed November 13, 2026)
 OWN_LOGIN_ENDPOINTS = {                            # Survey admin actions that live in survey_respondent.py
     'survey_respondent.open_survey',

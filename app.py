@@ -1,9 +1,22 @@
 """
 AI SWARM ORCHESTRATOR - Main Application
 Created: January 18, 2026
-Last Updated: December 22, 2026 — Site Leads (bot screen, lead record, email to Jim)
+Last Updated: December 26, 2026 — The Dream Team (blueprint registration only)
 
 CHANGELOG:
+- December 26, 2026: THE DREAM TEAM — ONE CHANGE ONLY:
+  1. BLUEPRINT: Registered dream_bp from routes/dream.py. Placed immediately
+     AFTER the Humanity Index registration block. Provides GET /dream (the
+     page) and the /api/dream/* API. A small team of named dreamers (cheap AI
+     models on DeepSeek, Gemini and GPT, each with its own point of view)
+     thinks about one idea and one question in two rounds, alone and then
+     arguing, and Claude as the judge writes one journal entry. The routes
+     only queue work and read results; the AI calls run in a separate helper
+     process (dream_runner.py, started on demand by dream_engine.py). Its four
+     tables (dream_jobs, dream_runner, dream_sessions, dream_settings) are
+     lazy-created; no migration. Locked behind DREAM_PASSCODE (or
+     HUMANITY_PASSCODE, then FACTCHECK_PASSCODE, if that is not set).
+  NO OTHER CHANGES. Rule 1 (do no harm) preserved.
 - December 22, 2026: SITE LEADS — THREE ADDITIONS, NOTHING ELSE CHANGED:
   1. MIGRATION: Added migration_009_site_leads.py call in STEP 1, immediately
      after migration_008_site_events.py. Creates the site_leads and
@@ -1384,6 +1397,18 @@ except ImportError as e:
     print(f"Humanity Index routes not found: {e}")
 except Exception as e:
     print(f"Humanity Index registration failed: {e}")
+
+# ----------------------------------------------------------------------------
+# The Dream Team — page + job API (December 26, 2026)
+# ----------------------------------------------------------------------------
+try:
+    from routes.dream import dream_bp
+    app.register_blueprint(dream_bp)
+    print("Dream Team API registered")
+except ImportError as e:
+    print(f"Dream Team routes not found: {e}")
+except Exception as e:
+    print(f"Dream Team registration failed: {e}")
 
 # ----------------------------------------------------------------------------
 # Performance Dashboard — moved here from shift-work.com (November 13, 2026)
