@@ -1,5 +1,10 @@
 # The Overtime Connector (inside the AI Swarm Orchestrator)
 
+Updated later on 27 December 2026 with Jim's four rulings (a 10% overtime
+burden; a 50% straight-time burden; overstaffing costs 10 to 20 times as much
+as understaffing; and the comparison is of adverse cost). See "Jim's rulings"
+below.
+
 Added 27 December 2026, from Jim's voice design that morning: a plant manager
 connects Jim's app to his own AI, and everything happens in his own chat. He
 talks about one subject, overtime, with two professional advisers who answer
@@ -99,12 +104,12 @@ consultation."**
 
 Tested 27 December 2026, all passing:
 
-- **23 server tests** (`tests/overtime/test_overtime_server.py`): the key in
+- **25 server tests** (`tests/overtime/test_overtime_server.py`): the key in
   all three forms, locked with no key, a short key, the guessing limit, the
   whole connector conversation, every tool, bad input, the public layer alone,
   that nothing a manager says reaches the log, and the two cost examples
   below.
-- **71 browser checks** (`tests/overtime/page_checks.py`) in a real Chromium:
+- **85 browser checks** (`tests/overtime/page_checks.py`) in a real Chromium:
   the preview at desktop and phone width, the cost check, the voice order and
   two voices, sound off, the microphone, a blocked microphone, and the panel
   inside a stand-in AI app speaking the real message format, including that
@@ -115,10 +120,13 @@ Tested 27 December 2026, all passing:
   without this change, on a brand-new empty database:
   `test_system_report_is_private_and_shows_counts_only` looks for the
   `factcheck_jobs` table, which the fact-checker creates on first use.
-- The cost check reproduces Jim's own published figures exactly: $15 an hour
-  at 40% loading gives $21.00 against $22.50 (7.1%); and Lesson #16's $40
-  against $42 with 77 positions at 8.6% absenteeism gives 84 people, 7 idle
-  and $2,240.
+- With the overtime burden set to 0, the cost check reproduces Jim's own
+  published figures exactly: $15 an hour at 40% loading gives $21.00 against
+  $22.50 (7.1%); and Lesson #16's $40 against $42 with 77 positions at 8.6%
+  absenteeism gives 84 people, 7 idle and $2,240.
+- With the defaults (50% straight-time burden, 10% overtime burden) it
+  reproduces Jim's own check of 27 December: at $21 an hour, $31.50 against
+  $34.65, a difference of $3.15, which is 10% more and one tenth.
 
 **Not tested, because it cannot be from here:**
 
@@ -132,15 +140,45 @@ Tested 27 December 2026, all passing:
 - **Render's Secret File** with a file this size.
 - **ChatGPT.** It limits custom connectors to its higher plans.
 
+## Jim's rulings (27 December 2026)
+
+1. **Overstaffing against understaffing is a range.** "From 10 up to 20
+   times", and significantly more expensive either way. `overtime_start` tells
+   the manager's AI to give it as that range, and the cost check and the panel
+   state the range next to the figure they work out. The knowledge base
+   entries are unchanged: the guide still says ten and Lesson #16 still says 20.
+2. **Overtime burden is 10%.** Payroll tax is about 7.5%, and the 401k match
+   and workers' comp add to it. The cost check and the panel's calculator use
+   10% unless the manager gives his own figure.
+3. **Straight-time burden is 50%, and the assumptions are stated with the
+   result.** The standard statement, used by `overtime_start`, the cost check
+   and the panel: "Assuming a 10% burden on overtime pay at time and a half,
+   and a 50% burden on straight time, the adverse cost of overstaffing is 10
+   times the adverse cost of understaffing." The cost check and the panel now
+   start at 50% (it was 40%). A manager's own figures replace both numbers.
+4. **The cost being compared is adverse cost.** People hear the comparison and
+   say "overtime costs more than straight time, so what are you saying?" It
+   does cost more. Adverse cost is avoidable cost: what you pay above the
+   lowest cost of covering the work. Perfectly staffed, the lowest cost is
+   straight time. One person short, the adverse cost is the overtime hour less
+   the straight-time hour ($3.15 at $21 an hour). One person too many, the
+   right cost was zero, so the adverse cost is the whole loaded straight-time
+   hour ($31.50). The advisers are told to say which cost they mean every
+   time, the cost check's lines read "Adverse cost of being one person short"
+   and "Adverse cost of having one person too many", and the panel's
+   calculator explains it under the figures.
+
 ## Things for Jim to decide
 
-1. **Two of your own numbers disagree.** The published guide says overstaffing
-   costs "ten times" more than understaffing. Lesson #16 says "20 times" ($40
-   against $2). Both are in the knowledge base as written. The cost check
-   reports whatever the manager's own figures give.
-2. **Payroll tax on overtime.** The guide's worked example leaves it out. The
-   knowledge base document says about 7.5%. The cost check leaves it out by
-   default, to match the published example, and takes it as an optional input.
+1. **The published guide uses different assumptions.** Its worked example
+   ($15 an hour, 40% loading, no overtime burden: $21.00 against $22.50,
+   "about 7%") is in the knowledge base as published, so an adviser can still
+   quote it. It does not contradict the standard statement, because the
+   assumptions differ, but a manager may hear both. If 50% and 10% are the
+   figures to use, the guide page on shift-work.com wants the same update, and
+   the knowledge base should then be rebuilt.
+2. **Where the top of the range comes from.** With a 10% overtime burden, 20
+   times needs a straight-time burden of about 57%. At 50% it is exactly 10.
 3. **This repo is public.** The connector's code and the published layer are
    now public too. If the repo were made private, the private layer could live
    in it and the Secret File step would go away.

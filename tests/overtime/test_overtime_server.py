@@ -2,7 +2,7 @@
 The Overtime Connector - server tests
 File: tests/overtime/test_overtime_server.py
 Created: December 27, 2026
-Last Updated: December 27, 2026 - Initial implementation
+Last Updated: December 27, 2026 - the cost comparison is stated as adverse cost (Jim's ruling)
 
 PURPOSE:
     Dry-run tests for routes/overtime.py and overtime_connector.py. They start
@@ -220,9 +220,50 @@ def test_works_on_the_public_layer_alone(client, monkeypatch, tmp_path):
     assert call(client, 'overtime_search', {'query': 'zebra'})['structuredContent']['entries'] == []
 
 
+def test_cost_check_uses_jims_standard_assumptions_by_default(client):
+    # Jim, December 27, 2026: a 10% burden on overtime at time and a half, a 50%
+    # burden on straight time. His own check: 1.5 x 21 = 31.50 against
+    # 1.5 x 1.1 x 21 = 34.65, a difference of 3.15: 10% more, and one tenth.
+    answer = call(client, 'overtime_cost_check', {'hourly_wage': 21})
+    result = answer['structuredContent']
+    assert result['inputs']['overtime_burden_percent'] == 10.0 and result['inputs']['benefit_loading_percent'] == 50.0
+    assert result['loaded_straight_time_hour'] == 31.5 and result['overtime_hour'] == 34.65
+    assert result['overtime_premium_per_hour'] == 3.15 and result['overtime_premium_percent'] == 10.0
+    assert result['overstaffing_costs_this_many_times_more'] == 10.0
+    text = answer['content'][0]['text']
+    assert '10 to 20 times' in text and 'overtime burden of 10%' in text and 'burden of 50%' in text
+    assert ('Assuming a 10% burden on overtime pay at time and a half, and a 50% burden on straight time, '
+            'the adverse cost of overstaffing is 10 times the adverse cost of understaffing.') in text
+    # Jim, 10:30: stress WHICH cost. Adverse cost is avoidable cost, measured from the lowest cost.
+    assert 'Adverse cost is avoidable cost' in text and 'when the right cost was zero' in text
+    assert 'An overtime hour does cost more than a straight-time hour' in text
+    assert 'Adverse cost of being one person short: $3.15' in text
+    assert 'Adverse cost of having one person too many: $31.50' in text
+    assert 'the adverse cost of overstaffing is 10.0 times the adverse cost of understaffing' in text
+    # his first check, at the 40% loading of the published example: 29.40 against 34.65, a difference of 5.25
+    at_40 = call(client, 'overtime_cost_check', {'hourly_wage': 21, 'benefit_loading_percent': 40})['structuredContent']
+    assert at_40['loaded_straight_time_hour'] == 29.4 and at_40['overtime_premium_per_hour'] == 5.25
+    assert at_40['overtime_premium_percent'] == 17.9 and at_40['overstaffing_costs_this_many_times_more'] == 5.6
+    assert call(client, 'overtime_cost_check', {'hourly_wage': 15, 'overtime_burden_percent': 45})['isError'] is True
+    # with the same burden, his rules of thumb hold at a benefit loading of 50% to 57%
+    at_50 = call(client, 'overtime_cost_check', {'hourly_wage': 20, 'benefit_loading_percent': 50})['structuredContent']
+    assert at_50['overstaffing_costs_this_many_times_more'] == 10.0 and at_50['overtime_premium_percent'] == 10.0
+    at_57 = call(client, 'overtime_cost_check', {'hourly_wage': 20, 'benefit_loading_percent': 57})['structuredContent']
+    assert 19 < at_57['overstaffing_costs_this_many_times_more'] < 20.5 and 4.9 < at_57['overtime_premium_percent'] < 5.3
+
+
+def test_start_gives_the_ten_to_twenty_range(client):
+    text = call(client, 'overtime_start')['content'][0]['text']
+    assert '10 to 20 times' in text and 'significantly more expensive' in text
+    assert 'a 50% burden on straight time' in text and '{' not in text
+    assert 'Adverse cost is avoidable cost' in text and 'overtime costs more than straight time. It does.' in text
+
+
 def test_cost_check_matches_the_published_example(client):
     # Overtime Management Guide: $15/hour, 40% loading -> $21.00 against $22.50, about 7% more.
-    result = call(client, 'overtime_cost_check', {'hourly_wage': 15})['structuredContent']
+    # The guide's example counts no burden on the overtime wage, so the test passes 0.
+    result = call(client, 'overtime_cost_check', {'hourly_wage': 15, 'benefit_loading_percent': 40,
+                                                  'overtime_burden_percent': 0})['structuredContent']
     assert result['loaded_straight_time_hour'] == 21.0 and result['overtime_hour'] == 22.5
     assert result['overtime_premium_per_hour'] == 1.5 and result['overtime_premium_percent'] == 7.1
     assert 'staffing' not in result
@@ -232,9 +273,9 @@ def test_cost_check_matches_the_overstaffing_lesson(client):
     # Lesson #16: $40 loaded straight time, $42 overtime; 77 positions at 8.6% absenteeism.
     result = call(client, 'overtime_cost_check', {
         'hourly_wage': 40 / 1.4, 'benefit_loading_percent': 40, 'overtime_multiplier': 42 / (40 / 1.4),
-        'positions_to_cover': 77, 'absenteeism_percent': 8.6})['structuredContent']
-    assert result['cost_per_hour_when_one_person_short'] == 2.0
-    assert result['cost_per_hour_when_one_person_over'] == 40.0
+        'overtime_burden_percent': 0, 'positions_to_cover': 77, 'absenteeism_percent': 8.6})['structuredContent']
+    assert result['adverse_cost_per_hour_one_person_short'] == 2.0
+    assert result['adverse_cost_per_hour_one_person_over'] == 40.0
     assert result['overstaffing_costs_this_many_times_more'] == 20.0
     assert result['staffing']['headcount_to_avoid_all_overtime'] == 84
     assert result['staffing']['people_idle_on_a_full_attendance_day'] == 7
@@ -246,8 +287,9 @@ def test_cost_check_refuses_nonsense(client):
                 {'hourly_wage': 20, 'absenteeism_percent': 99, 'positions_to_cover': 10},
                 {'hourly_wage': 20, 'benefit_loading_percent': 900}):
         assert call(client, 'overtime_cost_check', bad)['isError'] is True, bad
-    high_loading = call(client, 'overtime_cost_check', {'hourly_wage': 20, 'benefit_loading_percent': 60})
-    assert high_loading['isError'] is False and 'no cost penalty' in high_loading['content'][0]['text']
+    high_loading = call(client, 'overtime_cost_check', {'hourly_wage': 20, 'benefit_loading_percent': 70})
+    assert high_loading['isError'] is False and 'no adverse cost' in high_loading['content'][0]['text']
+    assert 'Adverse cost of being one person short: $0.00' in high_loading['content'][0]['text']
 
 
 ANSWER = {'question': 'What does overtime cost?', 'operations_view': 'It costs about seven percent more.',

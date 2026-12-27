@@ -3,7 +3,7 @@
 The Overtime Connector - the panel drawn inside the manager's AI chat
 File: templates/overtime_panel.html
 Created: December 27, 2026
-Last Updated: December 27, 2026 - Initial implementation
+Last Updated: December 27, 2026 - the cost check speaks of adverse cost (Jim's ruling)
 
 PURPOSE:
     One self-contained page (no outside scripts, styles, fonts or network
@@ -27,6 +27,18 @@ NOTES FOR WHOEVER WORKS ON THIS NEXT:
     - Nothing is stored except the sound on/off choice, kept in this browser.
 
 CHANGELOG:
+- December 27, 2026 (fourth change that day): the cost check says "adverse
+  cost" and explains it (avoidable cost: what you pay above the lowest cost of
+  covering the work), and the first sample answer does the same. Jim: people
+  hear the comparison and say overtime costs more than straight time. Same
+  change as overtime_connector.py.
+- December 27, 2026 (third change that day): the benefits box starts at 50
+  (it was 40), the cost check states Jim's standard assumptions, and the first
+  sample answer uses them. Same change as overtime_connector.py.
+- December 27, 2026 (later the same day): the cost check has an "Overtime
+  burden" box, default 10% (payroll tax, 401k match, workers' comp), and names
+  Jim's 10 to 20 times rule of thumb next to the figure it works out. Same
+  change as cost_check() in overtime_connector.py.
 - December 27, 2026: INITIAL IMPLEMENTATION.
 
 AUTHOR: Jim @ Shiftwork Solutions LLC (managed by Claude)
@@ -148,15 +160,16 @@ summary{cursor:pointer;font-weight:600}
     <p class="label">Or start here</p>
     <div class="chips" id="chips"></div>
     <details id="calcbox">
-      <summary>Check what an overtime hour really costs you</summary>
+      <summary>Check your adverse cost: one person short against one too many</summary>
       <div class="calc">
         <label>Hourly wage ($)<input id="c_wage" type="number" inputmode="decimal" min="1" max="500" step="0.25" value="15"></label>
-        <label>Benefits and overhead (% of wage)<input id="c_load" type="number" inputmode="decimal" min="0" max="150" step="1" value="40"></label>
+        <label>Straight-time burden: benefits and overhead (% of wage)<input id="c_load" type="number" inputmode="decimal" min="0" max="150" step="1" value="50"></label>
+        <label>Overtime burden (% on the overtime wage)<input id="c_bur" type="number" inputmode="decimal" min="0" max="30" step="0.5" value="10"></label>
         <label>Positions to cover on a shift (optional)<input id="c_pos" type="number" inputmode="numeric" min="1" max="100000" step="1" value=""></label>
         <label>Absenteeism (%, optional)<input id="c_abs" type="number" inputmode="decimal" min="0" max="60" step="0.1" value=""></label>
       </div>
       <div class="result" id="calcout" aria-live="polite"></div>
-      <div class="fine">Method: Shiftwork Solutions. Overtime pays the premium on wages only; benefits are already paid. An idle scheduled hour is a total loss.</div>
+      <div class="fine">Adverse cost is avoidable cost: what you pay above the lowest cost of covering the work. One person short, you cover with overtime, and the adverse cost is only the difference between the overtime hour and the straight-time hour. One person too many, you pay full wages and benefits for an hour you did not need, when the right cost was zero. Assuming a 10% burden on overtime pay at time and a half, and a 50% burden on straight time, the adverse cost of overstaffing is 10 times the adverse cost of understaffing. Enter your own figures above.</div>
     </details>
   </section>
 
@@ -486,8 +499,9 @@ summary{cursor:pointer;font-weight:600}
   function num(id) { var v = parseFloat($(id).value); return isFinite(v) ? v : null; }
   function line(parent, text, cls) { var p = document.createElement('p'); if (cls) { p.className = cls; } p.textContent = text; parent.appendChild(p); }
 
-  function costCheck(wage, load, positions, absent) {
-    var straight = wage * (1 + load / 100), overtime = wage * 1.5, shortCost = overtime - straight;
+  function costCheck(wage, load, positions, absent, burden) {
+    if (burden === null || burden === undefined) { burden = 10; }
+    var straight = wage * (1 + load / 100), overtime = wage * 1.5 * (1 + burden / 100), shortCost = overtime - straight;
     var out = { straight: straight, overtime: overtime, shortCost: shortCost, percent: 100 * shortCost / straight,
                 times: shortCost > 0 ? straight / shortCost : null };
     if (positions !== null && absent !== null) {
@@ -501,20 +515,25 @@ summary{cursor:pointer;font-weight:600}
 
   function runCalc() {
     var out = $('calcout'); out.textContent = '';
-    var wage = num('c_wage'), load = num('c_load'), positions = num('c_pos'), absent = num('c_abs');
+    var wage = num('c_wage'), load = num('c_load'), positions = num('c_pos'), absent = num('c_abs'), burden = num('c_bur');
     if (wage === null || wage < 1 || wage > 500 || load === null || load < 0 || load > 150) {
       line(out, 'Enter a wage between $1 and $500 and a benefits figure between 0 and 150.'); reportSize(); return;
     }
+    if (burden === null || burden < 0 || burden > 30) {
+      line(out, 'Enter an overtime burden between 0 and 30.'); reportSize(); return;
+    }
     if (positions !== null && (positions < 1 || positions > 100000)) { positions = null; }
     if (absent !== null && (absent < 0 || absent > 60)) { absent = null; }
-    var r = costCheck(wage, load, positions, absent);
+    var r = costCheck(wage, load, positions, absent, burden);
     line(out, 'A loaded straight-time hour costs ' + money(r.straight) + '. An overtime hour costs ' + money(r.overtime) + '.');
     if (r.shortCost > 0) {
-      line(out, 'Overtime costs ' + r.percent.toFixed(1) + '% more, not 50%.', 'big');
-      line(out, 'One person short costs you ' + money(r.shortCost) + ' an hour. One person too many costs ' + money(r.straight) +
-                ' an hour: ' + r.times.toFixed(1) + ' times more.');
+      line(out, 'An overtime hour costs ' + r.percent.toFixed(1) + '% more, not 50%.');
+      line(out, 'Adverse cost of overstaffing: ' + r.times.toFixed(1) + ' times the adverse cost of understaffing.', 'big');
+      line(out, 'One person short: ' + money(r.shortCost) + ' an hour above the lowest cost. One person too many: ' + money(r.straight) +
+                ' an hour, because the right cost was zero.');
+      line(out, 'Our rule of thumb across operations is 10 to 20 times. Either way, overstaffing is significantly more expensive.');
     } else {
-      line(out, 'At this benefits figure, an overtime hour costs no more than a straight-time hour.', 'big');
+      line(out, 'At these figures, an overtime hour costs no more than a straight-time hour, so being short carries no adverse cost.', 'big');
     }
     if (r.staffing) {
       line(out, 'To avoid all overtime you would carry ' + r.staffing.buffered + ' people. On a day when everyone shows up, ' +
@@ -524,18 +543,19 @@ summary{cursor:pointer;font-weight:600}
     }
     reportSize();
   }
-  ['c_wage', 'c_load', 'c_pos', 'c_abs'].forEach(function (id) { $(id).addEventListener('input', runCalc); });
+  ['c_wage', 'c_load', 'c_bur', 'c_pos', 'c_abs'].forEach(function (id) { $(id).addEventListener('input', runCalc); });
   $('calcbox').addEventListener('toggle', reportSize);
 
   // -------------------------------------------------------------- preview
   // Sample answers for the preview page only. In a chat, the AI writes the
-  // answers from the knowledge base. These three are close paraphrases of
-  // the published Overtime Management Guide.
+  // answers from the knowledge base. The first uses Jim's standard cost
+  // assumptions (December 27, 2026); the others are close paraphrases of the
+  // published Overtime Management Guide.
   var samples = [
     { match: /cost/i,
-      operations: 'Time and a half sounds like fifty percent more, and it is not. Overtime pays the premium on wages alone, with no added benefits. At fifteen dollars an hour with forty percent loading, straight time costs twenty-one dollars and overtime costs twenty-two fifty. That is about seven percent more. The expensive mistake is carrying people you do not need.',
+      operations: 'Time and a half sounds like fifty percent more, and it is not. An overtime hour does cost more than a straight-time hour. What matters is adverse cost, which is what you pay above the lowest cost of covering the work. One person short, that is only the gap between overtime and straight time. One person too many, it is the whole hour, because the right cost was zero. On a fifty percent straight-time burden and ten percent on overtime, overstaffing costs ten times as much.',
       workforce: 'The cost on paper is small, and the cost to people depends on who works it. About one in five want all the overtime they can get. One in five want none. Force it on the wrong group and you pay in turnover, which never shows on the overtime report.',
-      your_call: 'Do you know your real benefit loading, and who on your crews actually wants the hours?',
+      your_call: 'Do you know your real burden rates, and who on your crews actually wants the hours?',
       sources: [{ title: 'Overtime Management: How Much Does Overtime Really Cost?', url: 'https://shift-work.com/resources/overtime-management-guide/' }] },
     { match: /feel|crews|who|decide/i,
       operations: 'I need the hours covered, and I do not much mind who covers them. If one in five of the crew want every hour they can get, send the overtime to them first. I get reliable coverage from people who want to be there.',

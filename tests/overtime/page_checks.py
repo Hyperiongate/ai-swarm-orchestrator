@@ -2,7 +2,7 @@
 The Overtime Connector - panel checks in a real browser
 File: tests/overtime/page_checks.py
 Created: December 27, 2026
-Last Updated: December 27, 2026 - Initial implementation
+Last Updated: December 27, 2026 - the cost check speaks of adverse cost (Jim's ruling)
 
 PURPOSE:
     Opens templates/overtime_panel.html in Chromium twice: on its own (the
@@ -122,17 +122,37 @@ def preview_checks(browser, width, shots):
     # the cost check: Jim's two published examples
     page.click('#calcbox summary')
     out = page.inner_text('#calcout')
-    check(f'{tag} $15 example', '$21.00' in out and '$22.50' in out and '7.1% more' in out and '14.0 times' in out, out)
-    page.fill('#c_wage', str(40 / 1.4)); page.fill('#c_load', '40')
-    r = page.evaluate('window.__overtimeCostCheck(40/1.4, 40, 77, 8.6)')
+    check(f'{tag} default: Jim\'s standard assumptions', page.input_value('#c_bur') == '10' and page.input_value('#c_load') == '50'
+          and '$22.50' in out and '$24.75' in out and '10.0% more' in out and '10.0 times' in out and '10 to 20 times' in out, out)
+    check(f'{tag} the assumptions are stated', 'a 50% burden on straight time' in page.inner_text('#calcbox')
+          and 'the adverse cost of overstaffing is 10 times the adverse cost of understaffing' in page.inner_text('#calcbox'))
+    check(f'{tag} adverse cost is explained', 'Adverse cost is avoidable cost' in page.inner_text('#calcbox')
+          and 'Adverse cost of overstaffing: 10.0 times the adverse cost of understaffing' in out
+          and 'because the right cost was zero' in out, out)
+    page.fill('#c_wage', '21')
+    out = page.inner_text('#calcout')
+    check(f'{tag} Jim\'s own check at $21', '$31.50' in out and '$34.65' in out and '$3.15' in out, out)
+    page.fill('#c_load', '40')
+    out = page.inner_text('#calcout')
+    check(f'{tag} and at 40% loading', '$29.40' in out and '$5.25' in out and '17.9% more' in out and '5.6 times' in out, out)
+    page.fill('#c_wage', '15'); page.fill('#c_bur', '0')
+    out = page.inner_text('#calcout')
+    check(f'{tag} published $15 example at no burden', '$21.00' in out and '$22.50' in out and '7.1% more' in out and '14.0 times' in out, out)
+    page.fill('#c_bur', '99')
+    check(f'{tag} a silly burden is explained', 'Enter an overtime burden' in page.inner_text('#calcout'))
+    page.fill('#c_bur', '10'); page.fill('#c_wage', '20'); page.fill('#c_load', '50')
+    out = page.inner_text('#calcout')
+    check(f'{tag} 50% loading gives ten times', '10.0% more' in out and '10.0 times' in out, out)
+    page.fill('#c_bur', '0'); page.fill('#c_wage', str(40 / 1.4)); page.fill('#c_load', '40')
+    r = page.evaluate('window.__overtimeCostCheck(40/1.4, 40, 77, 8.6, 0)')
     check(f'{tag} lesson 16 headcount', r['staffing']['buffered'] == 84 and r['staffing']['extra'] == 7 and abs(r['staffing']['idle'] - 2240) < 0.01, json.dumps(r['staffing']))
     page.fill('#c_pos', '77'); page.fill('#c_abs', '8.6')
     out = page.inner_text('#calcout')
     check(f'{tag} staffing lines shown', '84 people' in out and '7 have nothing to do' in out and '$2,240.00' in out, out)
     page.fill('#c_wage', '')
     check(f'{tag} empty wage is explained', 'Enter a wage' in page.inner_text('#calcout'))
-    page.fill('#c_wage', '20'); page.fill('#c_load', '60')
-    check(f'{tag} high loading case', 'no more than a straight-time hour' in page.inner_text('#calcout'))
+    page.fill('#c_wage', '20'); page.fill('#c_load', '70'); page.fill('#c_bur', '10')
+    check(f'{tag} high loading case', 'being short carries no adverse cost' in page.inner_text('#calcout'))
 
     # a topic: the sample answer is shown and spoken in order
     page.click('#chips .chip >> nth=0')
