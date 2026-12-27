@@ -1,9 +1,19 @@
 """
 AI SWARM ORCHESTRATOR - Main Application
 Created: January 18, 2026
-Last Updated: December 26, 2026 — The Dream Team (blueprint registration only)
+Last Updated: December 27, 2026 — The Overtime Connector (blueprint registration only)
 
 CHANGELOG:
+- December 27, 2026: THE OVERTIME CONNECTOR — ONE CHANGE ONLY:
+  1. BLUEPRINT: Registered overtime_bp from routes/overtime.py. Placed
+     immediately AFTER the Dream Team registration block. Provides
+     POST /mcp/overtime (a connector a plant manager adds to his own AI app;
+     it serves Jim's overtime knowledge base, his cost arithmetic and a panel
+     drawn inside the chat), GET /api/overtime/health and GET
+     /overtime/preview. It calls no AI model, has no database table and keeps
+     no record of anyone. Locked behind OVERTIME_CONNECTOR_KEY: with no key
+     set, the connector answers no one. See OVERTIME_README.md.
+  NO OTHER CHANGES. Rule 1 (do no harm) preserved.
 - December 26, 2026: THE DREAM TEAM — ONE CHANGE ONLY:
   1. BLUEPRINT: Registered dream_bp from routes/dream.py. Placed immediately
      AFTER the Humanity Index registration block. Provides GET /dream (the
@@ -1409,6 +1419,18 @@ except ImportError as e:
     print(f"Dream Team routes not found: {e}")
 except Exception as e:
     print(f"Dream Team registration failed: {e}")
+
+# ----------------------------------------------------------------------------
+# The Overtime Connector — a connector for a plant manager's own AI (December 27, 2026)
+# ----------------------------------------------------------------------------
+try:
+    from routes.overtime import overtime_bp
+    app.register_blueprint(overtime_bp)
+    print("Overtime Connector registered")
+except ImportError as e:
+    print(f"Overtime Connector routes not found: {e}")
+except Exception as e:
+    print(f"Overtime Connector registration failed: {e}")
 
 # ----------------------------------------------------------------------------
 # Performance Dashboard — moved here from shift-work.com (November 13, 2026)

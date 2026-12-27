@@ -1,0 +1,700 @@
+"""
+The Overtime Connector - engine
+File: overtime_connector.py
+Created: December 27, 2026
+Last Updated: December 27, 2026 - Initial implementation
+
+PURPOSE:
+    A connector (a remote MCP server) that a plant manager adds to his OWN AI
+    (Claude first). His AI does the talking and pays for it. This file gives
+    his AI four things:
+
+      1. overtime_start       how an overtime consultation runs, and the topics
+      2. overtime_search      Jim's overtime knowledge base, a few entries at a time
+      3. overtime_cost_check  Jim's cost arithmetic on the manager's own numbers
+      4. overtime_present     shows (and speaks) the two advisers' answers in a
+                              panel inside the chat
+
+    and one panel (templates/overtime_panel.html) that the AI app draws inside
+    the conversation.
+
+WHAT THIS FILE DOES NOT DO (Jim's rulings, December 2026):
+    - It calls no AI model and spends none of the Swarm's AI budget.
+    - It keeps NO record of anyone: no database table, no file, and nothing
+      a manager says is written to the log. Only the name of the method and
+      the tool is logged.
+
+THE KNOWLEDGE BASE HAS TWO LAYERS:
+    public   data/overtime_kb_public.json   (in this repo; text already
+             published on shift-work.com)
+    private  the file named by OVERTIME_KB_PRIVATE_PATH, by default
+             /etc/secrets/overtime_kb_private.json  (a Render Secret File).
+             Jim's unpublished notes. THIS REPO IS PUBLIC ON GITHUB: the
+             private file must never be committed. If it is missing the
+             connector still works on the public layer alone.
+    Both are built by tools/overtime/build_overtime_kb.py.
+
+NOTES FOR WHOEVER WORKS ON THIS NEXT:
+    - The MCP side is plain JSON-RPC over one POST route (routes/overtime.py).
+      Every request is answered on its own; there are no sessions and no
+      streaming. No new library was added to requirements.txt.
+    - The panel follows the MCP Apps extension (ui:// resource, mime type
+      text/html;profile=mcp-app, tool _meta.ui.resourceUri). The spec was read
+      on December 27, 2026 (specification/2026-01-26/apps.mdx in
+      modelcontextprotocol/ext-apps). It has NOT yet been tried inside a real
+      Claude chat: see OVERTIME_README.md, "What has not been tested".
+    - cost_check() and the calculator in the panel's script are the same
+      arithmetic written twice (Python here, JavaScript there). Change both.
+    - The two advisers' names and roles are in GUIDES below.
+
+CHANGELOG:
+- December 27, 2026: INITIAL IMPLEMENTATION.
+
+AUTHOR: Jim @ Shiftwork Solutions LLC (managed by Claude)
+"""
+
+import json
+import logging
+import math
+import os
+import re
+import threading
+
+logger = logging.getLogger(__name__)
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+PUBLIC_KB_PATH = os.path.join(_HERE, 'data', 'overtime_kb_public.json')
+PANEL_PATH = os.path.join(_HERE, 'templates', 'overtime_panel.html')
+DEFAULT_PRIVATE_KB_PATH = '/etc/secrets/overtime_kb_private.json'
+
+SERVER_NAME = 'shiftwork-overtime'
+SERVER_TITLE = 'Shiftwork Solutions: Overtime'
+SERVER_VERSION = '0.1.0'
+PANEL_URI = 'ui://shiftwork-overtime/panel.html'
+PANEL_MIME = 'text/html;profile=mcp-app'
+UI_EXTENSION = 'io.modelcontextprotocol/ui'
+
+SUPPORTED_PROTOCOLS = ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
+FALLBACK_PROTOCOL = '2025-06-18'
+
+MIN_KEY_LENGTH = 16
+MAX_VIEW_CHARS = 900        # one adviser's answer; it is read aloud, so it stays short
+MAX_CALL_CHARS = 400
+MAX_QUESTION_CHARS = 300
+
+# The two advisers the manager talks to. They take opposite sides on purpose:
+# the tension between coverage and the crews is the real job.
+GUIDES = {
+    'operations': {'name': 'Morgan', 'role': 'Operations', 'speaks_for': 'coverage and cost'},
+    'workforce': {'name': 'Riley', 'role': 'Workforce', 'speaks_for': 'the crews: fatigue, income and fairness'},
+}
+
+TOPICS = [
+    {'label': 'What overtime really costs', 'ask': 'What does an hour of overtime really cost us compared with straight time?'},
+    {'label': 'Where it is coming from', 'ask': 'How do I work out where our overtime is actually coming from?'},
+    {'label': 'Hire, or keep the overtime', 'ask': 'Should we hire more people or keep covering with overtime?'},
+    {'label': 'How the crews see it', 'ask': 'How do employees really feel about overtime?'},
+    {'label': 'Who gets the overtime', 'ask': 'How should we decide who works the overtime?'},
+    {'label': 'When high overtime is right', 'ask': 'When is sustained high overtime actually the right answer?'},
+]
+
+HOW_IT_RUNS = """OVERTIME CONSULTATION: Shiftwork Solutions (Jim Dillingham, 35 years of shift work consulting, hundreds of operations).
+
+How this consultation runs:
+1. The manager talks with two advisers. {op_name} ({op_role}) speaks for {op_for}. {wf_name} ({wf_role}) speaks for {wf_for}. They are meant to disagree where the knowledge base supports both sides, because that tension is the real decision.
+2. For each question from the manager: call overtime_search first, then call overtime_present with each adviser's answer, the entry ids you used, and one question that hands the decision back to the manager.
+3. The shift work substance comes from the knowledge base entries, in Jim Dillingham's wording and numbers. If the entries do not cover a question, say so plainly; do not fill the gap with general knowledge presented as his.
+4. Before advising on this plant, ask for its facts, one question at a time: where the overtime falls (which crews, which days), the absenteeism rate, how overtime is assigned, and how much notice people get. Use overtime_cost_check for any arithmetic on the manager's own figures.
+5. The answers are read aloud in the panel. Keep each adviser to about 70 words, in plain speech, with no lists or symbols.
+6. Nothing the manager says is stored by this connector.
+
+Topics the knowledge base covers:
+{topics}
+
+Knowledge base: {count} entries{layer_note}."""
+
+_STOP = set("""a an and are as at be been but by can could did do does for from had has have how i if in into is it its
+me more most my no not of on or our out over so than that the their them then there these they this to too up us was
+we were what when where which who why will with would you your about after all also any because both each few get got
+just like may much must need only other should some such very one two per vs really actually""".split())
+
+_SYNONYMS = {'ot': 'overtime', 'callout': 'call-out', 'callouts': 'call-out', 'call-outs': 'call-out',
+             'absences': 'absenteeism', 'absence': 'absenteeism', 'absent': 'absenteeism',
+             'staff': 'staffing', 'understaffed': 'understaffing', 'overstaffed': 'overstaffing',
+             'hiring': 'hire', 'costs': 'cost', 'weekends': 'weekend', 'employees': 'employee',
+             'workers': 'employee', 'worker': 'employee', 'crews': 'crew', 'burnout': 'fatigue',
+             'tired': 'fatigue', 'mandatory': 'mandatory', 'forced': 'mandatory', 'voluntary': 'voluntary'}
+
+
+# A manager's everyday words, and the words Jim's material uses for the same
+# thing. Applied to the question only, before the common words are dropped.
+_ALSO = {
+    'coming': ('source', 'driver'), 'cause': ('source', 'driver'), 'causes': ('source', 'driver'),
+    'root': ('source', 'driver'), 'reason': ('source', 'driver'), 'reasons': ('source', 'driver'),
+    'why': ('source', 'driver'), 'diagnose': ('source', 'driver', 'diagnosing'),
+    'who': ('distribution', 'distributed', 'preference'), 'assign': ('distribution', 'distributed', 'assigned'),
+    'assigned': ('distribution', 'distributed'), 'decide': ('distribution', 'distributed'),
+    'fair': ('distribution', 'fairly', 'share'), 'fairness': ('distribution', 'fairly', 'share'),
+    'seniority': ('distribution', 'senior'), 'volunteer': ('voluntary', 'preference'),
+    'volunteers': ('voluntary', 'preference'),
+    'feel': ('view', 'preference', 'satisfaction'), 'think': ('view', 'preference'),
+    'morale': ('satisfaction', 'resentment'), 'happy': ('satisfaction', 'happier'),
+    'hire': ('staffing', 'overstaffing', 'headcount', 'lean'), 'hiring': ('staffing', 'overstaffing', 'headcount', 'lean'),
+    'headcount': ('staffing', 'overstaffing', 'lean'),
+    'quit': ('turnover',), 'quitting': ('turnover',), 'leaving': ('turnover',), 'retention': ('turnover',),
+    'notice': ('predictable', 'advance', 'surprise'), 'last-minute': ('predictable', 'advance', 'surprise'),
+    'income': ('dependency', 'compensation', 'depend'), 'paycheck': ('dependency', 'compensation', 'income'),
+    'seasonal': ('seasonality', 'peak'), 'peak': ('seasonality', 'seasonal'),
+    'sick': ('absenteeism', 'call-out'), 'call-ins': ('absenteeism', 'call-out'), 'call-in': ('absenteeism', 'call-out'),
+    'burned': ('fatigue',), 'exhausted': ('fatigue',),
+}
+
+
+# ---------------------------------------------------------------------------
+# the key
+# ---------------------------------------------------------------------------
+
+def connector_key():
+    """The key a caller must send, or '' when the connector is locked for everyone."""
+    key = (os.environ.get('OVERTIME_CONNECTOR_KEY') or '').strip()
+    return key if len(key) >= MIN_KEY_LENGTH else ''
+
+
+def key_state():
+    raw = (os.environ.get('OVERTIME_CONNECTOR_KEY') or '').strip()
+    if not raw:
+        return 'not_set'
+    return 'ok' if len(raw) >= MIN_KEY_LENGTH else 'too_short'
+
+
+# ---------------------------------------------------------------------------
+# the knowledge base
+# ---------------------------------------------------------------------------
+
+_kb_lock = threading.Lock()
+_kb_cache = {'stamp': None, 'entries': [], 'by_id': {}, 'index': [], 'df': {}, 'counts': {'public': 0, 'private': 0}}
+
+
+def private_kb_path():
+    return (os.environ.get('OVERTIME_KB_PRIVATE_PATH') or '').strip() or DEFAULT_PRIVATE_KB_PATH
+
+
+def _tokens(text):
+    out = []
+    for word in re.findall(r"[a-z0-9][a-z0-9/-]*", (text or '').lower()):
+        word = word.strip('-/')
+        if not word or word in _STOP:
+            continue
+        word = _SYNONYMS.get(word, word)
+        if len(word) > 4 and word.endswith('s') and not word.endswith('ss'):
+            word = word[:-1]
+        out.append(word)
+    return out
+
+
+def _read_layer(path, layer):
+    try:
+        with open(path, encoding='utf-8') as handle:
+            payload = json.load(handle)
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        logger.error('[Overtime] the %s knowledge base file could not be read: %s', layer, type(exc).__name__)
+        return []
+    entries = []
+    for entry in payload.get('entries', []) if isinstance(payload, dict) else []:
+        if not isinstance(entry, dict):
+            continue
+        entry_id, title, text = entry.get('id'), entry.get('title'), entry.get('text')
+        if not (isinstance(entry_id, str) and isinstance(title, str) and isinstance(text, str) and text.strip()):
+            continue
+        entries.append({'id': entry_id, 'title': title, 'text': text, 'layer': layer,
+                        'source': entry.get('source') if isinstance(entry.get('source'), str) else ''})
+    return entries
+
+
+def _stamp():
+    marks = []
+    for path in (PUBLIC_KB_PATH, private_kb_path()):
+        try:
+            info = os.stat(path)
+            marks.append((path, info.st_mtime_ns, info.st_size))
+        except OSError:
+            marks.append((path, None, None))
+    return tuple(marks)
+
+
+def knowledge_base():
+    """The loaded knowledge base. Re-read only when a file has changed."""
+    stamp = _stamp()
+    with _kb_lock:
+        if _kb_cache['stamp'] == stamp:
+            return _kb_cache
+        public = _read_layer(PUBLIC_KB_PATH, 'public')
+        private = _read_layer(private_kb_path(), 'private')
+        entries, by_id = [], {}
+        for entry in private + public:              # Jim's field notes first, so they win ties
+            if entry['id'] in by_id:
+                continue
+            by_id[entry['id']] = entry
+            entries.append(entry)
+        index, df = [], {}
+        for entry in entries:
+            # 'Page or lesson name: section heading'. The heading says what
+            # this entry is about; the name before it is shared by its neighbours.
+            name_part, _sep, heading = entry['title'].rpartition(': ')
+            title_counts, text_counts = {}, {}
+            for token in _tokens(heading):
+                title_counts[token] = title_counts.get(token, 0) + 2
+            for token in _tokens(name_part):
+                title_counts[token] = title_counts.get(token, 0) + 1
+            for token in _tokens(entry['text']):
+                text_counts[token] = text_counts.get(token, 0) + 1
+            index.append((title_counts, text_counts))
+            for token in set(title_counts) | set(text_counts):
+                df[token] = df.get(token, 0) + 1
+        _kb_cache.update(stamp=stamp, entries=entries, by_id=by_id, index=index, df=df,
+                         counts={'public': len(public), 'private': len(private)})
+        logger.info('[Overtime] knowledge base loaded: %d public, %d private entries', len(public), len(private))
+        return _kb_cache
+
+
+def search(query, limit=4):
+    """The entries that best match the words of the question."""
+    kb = knowledge_base()
+    extra = []
+    for raw in re.findall(r"[a-z][a-z-]*", (query or '').lower()):
+        extra.extend(_ALSO.get(raw, ()))
+    words = _tokens(query) + _tokens(' '.join(extra))
+    if not words or not kb['entries']:
+        return []
+    total = len(kb['entries'])
+    scored = []
+    for position, (title_counts, text_counts) in enumerate(kb['index']):
+        score = 0.0
+        matched = 0
+        for word in set(words):
+            in_title, in_text = title_counts.get(word, 0), text_counts.get(word, 0)
+            if not (in_title or in_text):
+                continue
+            matched += 1
+            weight = math.log(1.0 + total / kb['df'].get(word, 1))
+            score += weight * (1.5 * min(in_title, 3) + min(in_text, 6) ** 0.5)
+        if matched:
+            score *= (matched / len(set(words))) ** 0.5       # reward covering more of the question
+            if kb['entries'][position]['layer'] == 'private':
+                score *= 1.1
+            scored.append((score, position))
+    scored.sort(key=lambda pair: (-pair[0], pair[1]))
+    return [kb['entries'][position] for _score, position in scored[:max(1, min(int(limit), 6))]]
+
+
+def source_line(entry):
+    if entry['layer'] == 'public' and entry['source'].startswith('shift-work.com/'):
+        return {'title': entry['title'], 'url': 'https://' + entry['source']}
+    return {'title': entry['title'], 'note': 'Shiftwork Solutions field notes'}
+
+
+# ---------------------------------------------------------------------------
+# Jim's cost arithmetic
+# ---------------------------------------------------------------------------
+
+class BadInput(ValueError):
+    """Something the caller sent cannot be used. The message is safe to show."""
+
+
+def _number(args, name, low, high, default=None, optional=False):
+    value = args.get(name, default)
+    if value is None:
+        if optional:
+            return None
+        raise BadInput(f'{name} is needed.')
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise BadInput(f'{name} must be a number.')
+    if not low <= value <= high:
+        raise BadInput(f'{name} must be between {low} and {high}.')
+    return float(value)
+
+
+def cost_check(args):
+    """
+    The overtime cost comparison from the Overtime Management Guide and
+    Lesson #16 (the hidden cost of overstaffing), on the manager's own numbers.
+
+      loaded straight-time hour = wage x (1 + benefit loading)
+      overtime hour             = wage x overtime multiplier x (1 + payroll tax on the overtime wage)
+      short one person, per hour: overtime hour - loaded straight-time hour
+      one person too many, per hour: the whole loaded straight-time hour
+    """
+    wage = _number(args, 'hourly_wage', 1, 500)
+    load = _number(args, 'benefit_loading_percent', 0, 150, 40.0)
+    multiplier = _number(args, 'overtime_multiplier', 1, 3, 1.5)
+    tax = _number(args, 'overtime_payroll_tax_percent', 0, 30, 0.0)
+
+    straight = wage * (1 + load / 100.0)
+    overtime = wage * multiplier * (1 + tax / 100.0)
+    short_cost = overtime - straight
+    result = {
+        'inputs': {'hourly_wage': wage, 'benefit_loading_percent': load,
+                   'overtime_multiplier': multiplier, 'overtime_payroll_tax_percent': tax},
+        'loaded_straight_time_hour': round(straight, 2),
+        'overtime_hour': round(overtime, 2),
+        'overtime_premium_per_hour': round(short_cost, 2),
+        'overtime_premium_percent': round(100.0 * short_cost / straight, 1),
+        'cost_per_hour_when_one_person_short': round(short_cost, 2),
+        'cost_per_hour_when_one_person_over': round(straight, 2),
+    }
+    if short_cost > 0:
+        result['overstaffing_costs_this_many_times_more'] = round(straight / short_cost, 1)
+    else:
+        result['note'] = ('At this benefit loading an overtime hour costs no more than a loaded straight-time hour, '
+                          'so covering a gap with overtime carries no cost penalty at all.')
+
+    positions = _number(args, 'positions_to_cover', 1, 100000, optional=True)
+    absent = _number(args, 'absenteeism_percent', 0, 60, optional=True)
+    hours = _number(args, 'shift_hours', 1, 24, 8.0)
+    if positions is not None and absent is not None:
+        rate = absent / 100.0
+        buffered = int(round(positions / (1 - rate)))
+        extra = max(buffered - int(round(positions)), 0)
+        expected_absent = positions * rate
+        result['staffing'] = {
+            'positions_to_cover': positions, 'absenteeism_percent': absent, 'shift_hours': hours,
+            'headcount_to_avoid_all_overtime': buffered,
+            'people_idle_on_a_full_attendance_day': extra,
+            'idle_cost_on_a_full_attendance_day': round(extra * hours * straight, 2),
+            'lean_headcount': int(round(positions)),
+            'people_absent_on_an_average_day': round(expected_absent, 1),
+            'extra_cost_of_covering_them_with_overtime': round(expected_absent * hours * max(short_cost, 0), 2),
+            'overtime_to_expect_percent': absent,
+            'rule': 'The best-run operations target an overtime percentage close to their absenteeism rate, '
+                    'rather than staffing up to eliminate overtime.',
+        }
+    return result
+
+
+def cost_check_text(result):
+    lines = [
+        f"Loaded straight-time hour: ${result['loaded_straight_time_hour']:.2f}",
+        f"Overtime hour: ${result['overtime_hour']:.2f}",
+        f"Overtime costs ${result['overtime_premium_per_hour']:.2f} more per hour, "
+        f"which is {result['overtime_premium_percent']}% more than a loaded straight-time hour.",
+        f"One person short costs ${result['cost_per_hour_when_one_person_short']:.2f} per hour. "
+        f"One person too many costs ${result['cost_per_hour_when_one_person_over']:.2f} per hour.",
+    ]
+    if 'overstaffing_costs_this_many_times_more' in result:
+        lines.append(f"Overstaffing costs {result['overstaffing_costs_this_many_times_more']} times more per hour "
+                     f"than understaffing covered by overtime.")
+    if 'note' in result:
+        lines.append(result['note'])
+    staffing = result.get('staffing')
+    if staffing:
+        lines += [
+            f"Staffing to avoid all overtime: {staffing['headcount_to_avoid_all_overtime']} people. On a day when "
+            f"everyone shows up, {staffing['people_idle_on_a_full_attendance_day']} have nothing to do, which costs "
+            f"${staffing['idle_cost_on_a_full_attendance_day']:,.2f} that day.",
+            f"Staffing lean: {staffing['lean_headcount']} people. On an average day about "
+            f"{staffing['people_absent_on_an_average_day']} are absent; covering them with overtime costs "
+            f"${staffing['extra_cost_of_covering_them_with_overtime']:,.2f} more than straight time that day.",
+            staffing['rule'],
+        ]
+    lines.append('Method: Shiftwork Solutions, Overtime Management Guide and the adverse cost of overstaffing. '
+                 'Overtime carries the wage premium but no added benefits; an idle scheduled hour is a total loss.')
+    return '\n'.join(lines)
+
+
+# ---------------------------------------------------------------------------
+# the tools
+# ---------------------------------------------------------------------------
+
+def _ui_meta():
+    return {'ui': {'resourceUri': PANEL_URI}}
+
+
+def tool_list():
+    read_only = {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False}
+    return [
+        {
+            'name': 'overtime_start',
+            'title': 'Start an overtime consultation',
+            'description': ('Start an overtime consultation built on the Shiftwork Solutions overtime knowledge base '
+                            '(Jim Dillingham, 35 years of shift schedule consulting for 24/7 operations). Call this '
+                            'first when the user wants to understand, reduce, justify or restructure overtime in a '
+                            'plant, warehouse or other shift operation. It returns how the consultation runs and the '
+                            'topics covered, and opens the consultation panel in the chat.'),
+            'inputSchema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
+            'annotations': dict(read_only, title='Start an overtime consultation'),
+            '_meta': _ui_meta(),
+        },
+        {
+            'name': 'overtime_search',
+            'title': 'Search the overtime knowledge base',
+            'description': ('Search the Shiftwork Solutions overtime knowledge base and return the best matching '
+                            'entries in full, each with its id. Use it before answering any overtime question in a '
+                            'consultation, and answer from what it returns.'),
+            'inputSchema': {
+                'type': 'object',
+                'properties': {
+                    'query': {'type': 'string', 'description': 'The question or topic, in plain words.', 'maxLength': 300},
+                    'limit': {'type': 'integer', 'minimum': 1, 'maximum': 6, 'description': 'How many entries to return (default 4).'},
+                },
+                'required': ['query'], 'additionalProperties': False,
+            },
+            'annotations': dict(read_only, title='Search the overtime knowledge base'),
+        },
+        {
+            'name': 'overtime_cost_check',
+            'title': 'Overtime cost check',
+            'description': ("Run Shiftwork Solutions' overtime cost arithmetic on the manager's own figures: the loaded "
+                            'cost of a straight-time hour against an overtime hour, the cost of being one person short '
+                            'against one person over, and, when positions and absenteeism are given, what staffing to '
+                            'avoid all overtime would cost. Use it for every number; do not do this arithmetic yourself.'),
+            'inputSchema': {
+                'type': 'object',
+                'properties': {
+                    'hourly_wage': {'type': 'number', 'description': 'Base hourly wage in dollars.'},
+                    'benefit_loading_percent': {'type': 'number', 'description': 'Benefits, paid time off, training and overhead as a percent of the wage. Default 40.'},
+                    'overtime_multiplier': {'type': 'number', 'description': 'Default 1.5 (time and a half).'},
+                    'overtime_payroll_tax_percent': {'type': 'number', 'description': 'Payroll tax paid on the overtime wage. Default 0; about 7.5 if it should be counted.'},
+                    'positions_to_cover': {'type': 'number', 'description': 'Optional. Positions that must be filled on a shift.'},
+                    'absenteeism_percent': {'type': 'number', 'description': 'Optional. Average percent of people absent on a given day.'},
+                    'shift_hours': {'type': 'number', 'description': 'Optional. Hours in a shift. Default 8.'},
+                },
+                'required': ['hourly_wage'], 'additionalProperties': False,
+            },
+            'annotations': dict(read_only, title='Overtime cost check'),
+        },
+        {
+            'name': 'overtime_present',
+            'title': 'Present the advisers\' answer',
+            'description': (f"Show and speak one answer in the consultation panel: {GUIDES['operations']['name']} "
+                            f"({GUIDES['operations']['role']}) and {GUIDES['workforce']['name']} "
+                            f"({GUIDES['workforce']['role']}) each give their view, then the decision goes back to the "
+                            'manager. Call overtime_search first and pass the ids of the entries the answer rests on. '
+                            'Each view is read aloud: plain speech, about 70 words, no lists or symbols.'),
+            'inputSchema': {
+                'type': 'object',
+                'properties': {
+                    'question': {'type': 'string', 'maxLength': MAX_QUESTION_CHARS, 'description': "The manager's question, in a few words."},
+                    'operations_view': {'type': 'string', 'maxLength': MAX_VIEW_CHARS, 'description': f"What {GUIDES['operations']['name']} says, for {GUIDES['operations']['speaks_for']}."},
+                    'workforce_view': {'type': 'string', 'maxLength': MAX_VIEW_CHARS, 'description': f"What {GUIDES['workforce']['name']} says, for {GUIDES['workforce']['speaks_for']}."},
+                    'your_call': {'type': 'string', 'maxLength': MAX_CALL_CHARS, 'description': 'One question that hands the decision, or the next fact needed, back to the manager.'},
+                    'entry_ids': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 8, 'description': 'Ids of the knowledge base entries the answer rests on.'},
+                    'not_in_knowledge_base': {'type': 'boolean', 'description': 'True only when the knowledge base does not cover the question and the answer says so.'},
+                },
+                'required': ['question', 'operations_view', 'workforce_view', 'your_call'], 'additionalProperties': False,
+            },
+            'annotations': dict(read_only, title="Present the advisers' answer"),
+            '_meta': _ui_meta(),
+        },
+    ]
+
+
+def _text_result(text, structured=None, is_error=False):
+    result = {'content': [{'type': 'text', 'text': text}], 'isError': bool(is_error)}
+    if structured is not None:
+        result['structuredContent'] = structured
+    return result
+
+
+def _clean(args, name, limit, required=True):
+    value = args.get(name)
+    if value is None and not required:
+        return ''
+    if not isinstance(value, str) or not value.strip():
+        raise BadInput(f'{name} is needed.')
+    value = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', value).strip()
+    if len(value) > limit:
+        raise BadInput(f'{name} is too long: keep it under {limit} characters.')
+    return value
+
+
+def _guides_public():
+    return {side: {'name': guide['name'], 'role': guide['role']} for side, guide in GUIDES.items()}
+
+
+def call_tool(name, args):
+    """Run one tool. Returns an MCP tool result. Raises KeyError for an unknown tool."""
+    if not isinstance(args, dict):
+        args = {}
+    try:
+        if name == 'overtime_start':
+            kb = knowledge_base()
+            count = len(kb['entries'])
+            layer_note = '' if kb['counts']['private'] else ' (published material only; the field notes are not loaded)'
+            op, wf = GUIDES['operations'], GUIDES['workforce']
+            text = HOW_IT_RUNS.format(
+                op_name=op['name'], op_role=op['role'], op_for=op['speaks_for'],
+                wf_name=wf['name'], wf_role=wf['role'], wf_for=wf['speaks_for'],
+                topics='\n'.join(f"- {topic['label']}" for topic in TOPICS),
+                count=count, layer_note=layer_note)
+            if not count:
+                return _text_result('The overtime knowledge base is not loaded on the server, so a consultation '
+                                    'cannot run right now.', is_error=True)
+            return _text_result(text, {'view': 'start', 'guides': _guides_public(), 'topics': TOPICS, 'entries': count})
+
+        if name == 'overtime_search':
+            query = _clean(args, 'query', 300)
+            limit = args.get('limit', 4)
+            if isinstance(limit, bool) or not isinstance(limit, int):
+                limit = 4
+            found = search(query, limit)
+            if not found:
+                return _text_result('The overtime knowledge base has no entry that matches this question. '
+                                    'Tell the manager it is not covered; do not answer it as Shiftwork Solutions.',
+                                    {'view': 'search', 'entries': []})
+            blocks = [f"[{entry['id']}] {entry['title']}\n{entry['text']}" for entry in found]
+            return _text_result('\n\n---\n\n'.join(blocks),
+                                {'view': 'search', 'entries': [{'id': e['id'], 'title': e['title']} for e in found]})
+
+        if name == 'overtime_cost_check':
+            result = cost_check(args)
+            return _text_result(cost_check_text(result), dict(result, view='cost'))
+
+        if name == 'overtime_present':
+            question = _clean(args, 'question', MAX_QUESTION_CHARS)
+            operations = _clean(args, 'operations_view', MAX_VIEW_CHARS)
+            workforce = _clean(args, 'workforce_view', MAX_VIEW_CHARS)
+            your_call = _clean(args, 'your_call', MAX_CALL_CHARS)
+            ids = args.get('entry_ids') or []
+            if not isinstance(ids, list):
+                ids = []
+            kb = knowledge_base()
+            used, seen = [], set()
+            for entry_id in ids[:8]:
+                if isinstance(entry_id, str) and entry_id in kb['by_id'] and entry_id not in seen:
+                    seen.add(entry_id)
+                    used.append(kb['by_id'][entry_id])
+            outside = args.get('not_in_knowledge_base') is True
+            if not used and not outside:
+                return _text_result('This answer names no knowledge base entry. Call overtime_search, answer from '
+                                    'the entries it returns, and pass their ids in entry_ids. If the knowledge base '
+                                    'does not cover the question, say so in the answer and set not_in_knowledge_base '
+                                    'to true.', is_error=True)
+            structured = {
+                'view': 'present', 'question': question, 'your_call': your_call,
+                'operations': dict(_guides_public()['operations'], text=operations),
+                'workforce': dict(_guides_public()['workforce'], text=workforce),
+                'sources': [source_line(entry) for entry in used],
+                'outside_knowledge_base': bool(outside and not used),
+            }
+            op, wf = GUIDES['operations'], GUIDES['workforce']
+            text = (f"Shown and read aloud in the panel.\n\n{op['name']} ({op['role']}): {operations}\n\n"
+                    f"{wf['name']} ({wf['role']}): {workforce}\n\nYour call: {your_call}")
+            return _text_result(text, structured)
+    except BadInput as problem:
+        return _text_result(str(problem), is_error=True)
+    raise KeyError(name)
+
+
+# ---------------------------------------------------------------------------
+# the panel
+# ---------------------------------------------------------------------------
+
+def panel_html():
+    with open(PANEL_PATH, encoding='utf-8') as handle:
+        return handle.read()
+
+
+def _panel_meta():
+    # The microphone is asked for so the manager can talk; the panel still
+    # works by tapping and typing where the host says no.
+    return {'ui': {'permissions': {'microphone': {}}, 'prefersBorder': True}}
+
+
+def resource_list():
+    return [{
+        'uri': PANEL_URI, 'name': 'overtime_panel', 'title': 'Overtime consultation panel',
+        'description': 'The two advisers, read aloud, with a microphone and a cost check.',
+        'mimeType': PANEL_MIME, '_meta': _panel_meta(),
+    }]
+
+
+# ---------------------------------------------------------------------------
+# MCP: one JSON-RPC message in, one out
+# ---------------------------------------------------------------------------
+
+def _error(message_id, code, text):
+    return {'jsonrpc': '2.0', 'id': message_id, 'error': {'code': code, 'message': text}}
+
+
+def handle_message(message):
+    """Answer one JSON-RPC message. Returns None for a notification."""
+    if not isinstance(message, dict) or message.get('jsonrpc') != '2.0':
+        return _error(message.get('id') if isinstance(message, dict) else None, -32600, 'Not a JSON-RPC 2.0 message.')
+    method = message.get('method')
+    if not isinstance(method, str):
+        return None                                   # a response from the client: nothing to answer
+    has_id = 'id' in message and message['id'] is not None
+    message_id = message.get('id')
+    params = message.get('params') if isinstance(message.get('params'), dict) else {}
+    if not has_id:
+        return None                                   # notifications (notifications/initialized and the like)
+
+    def ok(result):
+        return {'jsonrpc': '2.0', 'id': message_id, 'result': result}
+
+    if method == 'initialize':
+        asked = params.get('protocolVersion')
+        return ok({
+            'protocolVersion': asked if asked in SUPPORTED_PROTOCOLS else FALLBACK_PROTOCOL,
+            'capabilities': {'tools': {'listChanged': False}, 'resources': {'listChanged': False, 'subscribe': False}},
+            'serverInfo': {'name': SERVER_NAME, 'title': SERVER_TITLE, 'version': SERVER_VERSION},
+            'instructions': ('Overtime consultations for shift operations, answered from the Shiftwork Solutions '
+                             'knowledge base. Call overtime_start to begin.'),
+        })
+    if method == 'ping':
+        return ok({})
+    if method == 'tools/list':
+        return ok({'tools': tool_list()})
+    if method == 'tools/call':
+        name = params.get('name')
+        logger.info('[Overtime] tool: %s', name if isinstance(name, str) and len(name) < 40 else '?')
+        try:
+            return ok(call_tool(name, params.get('arguments')))
+        except KeyError:
+            return _error(message_id, -32602, 'Unknown tool.')
+    if method == 'resources/list':
+        return ok({'resources': resource_list()})
+    if method == 'resources/templates/list':
+        return ok({'resourceTemplates': []})
+    if method == 'resources/read':
+        if params.get('uri') != PANEL_URI:
+            return _error(message_id, -32002, 'Resource not found.')
+        try:
+            text = panel_html()
+        except OSError:
+            return _error(message_id, -32603, 'The panel could not be read.')
+        return ok({'contents': [{'uri': PANEL_URI, 'mimeType': PANEL_MIME, 'text': text, '_meta': _panel_meta()}]})
+    if method == 'prompts/list':
+        return ok({'prompts': []})
+    return _error(message_id, -32601, 'Method not found.')
+
+
+def handle_body(body):
+    """
+    Answer a request body (one message, or a batch). Returns (payload, status):
+    payload None with 202 when there is nothing to send back.
+    """
+    if isinstance(body, list):
+        if not body or len(body) > 20:
+            return _error(None, -32600, 'An empty or oversized batch.'), 400
+        answers = [answer for answer in (handle_message(item) for item in body) if answer is not None]
+        return (answers, 200) if answers else (None, 202)
+    answer = handle_message(body)
+    return (answer, 200) if answer is not None else (None, 202)
+
+
+def health():
+    kb = knowledge_base()
+    state = key_state()
+    return {
+        'ready': state == 'ok' and bool(kb['entries']) and os.path.isfile(PANEL_PATH),
+        'key': state,
+        'entries_public': kb['counts']['public'],
+        'entries_private': kb['counts']['private'],
+        'panel': os.path.isfile(PANEL_PATH),
+        'version': SERVER_VERSION,
+    }
+
+# I did no harm and this file is not truncated

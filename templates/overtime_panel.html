@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<!--
+The Overtime Connector - the panel drawn inside the manager's AI chat
+File: templates/overtime_panel.html
+Created: December 27, 2026
+Last Updated: December 27, 2026 - Initial implementation
+
+PURPOSE:
+    One self-contained page (no outside scripts, styles, fonts or network
+    calls). The manager's AI app draws it inside the conversation when the
+    connector's overtime_start or overtime_present tool runs. It shows the two
+    advisers, reads their answers aloud with the browser's own voice, listens
+    through the browser's own speech recognition, and has a cost check.
+
+    It is also served at /overtime/preview on the Swarm so Jim can try the
+    look, the voice and the microphone in an ordinary browser tab. There it
+    runs on built-in sample answers and sends nothing anywhere.
+
+NOTES FOR WHOEVER WORKS ON THIS NEXT:
+    - It talks to the AI app with JSON-RPC over postMessage (the MCP Apps
+      extension, spec 2026-01-26): ui/initialize, ui/notifications/initialized,
+      ui/notifications/tool-input, ui/notifications/tool-result,
+      ui/notifications/size-changed, ui/message. No SDK is bundled.
+    - All text from the AI is put on the page as text, never as HTML.
+    - The cost check here is the same arithmetic as cost_check() in
+      overtime_connector.py. Change both.
+    - Nothing is stored except the sound on/off choice, kept in this browser.
+
+CHANGELOG:
+- December 27, 2026: INITIAL IMPLEMENTATION.
+
+AUTHOR: Jim @ Shiftwork Solutions LLC (managed by Claude)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overtime consultation</title>
+<style>
+:root{
+  --bg:#f6f4ef; --card:#ffffff; --ink:#1c2530; --soft:#5b6673; --line:#d9d4c8;
+  --ops:#1f4e79; --ops-bg:#e9f0f7; --wf:#8a4b14; --wf-bg:#f8eee3;
+  --call:#1c2530; --call-ink:#ffffff; --accent:#b8860b; --warn:#9b2c2c; --focus:#2b6cb0;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14181d; --card:#1d232b; --ink:#e9edf1; --soft:#a3adb8; --line:#333c47;
+    --ops:#8fbde8; --ops-bg:#1c2a38; --wf:#e8b07a; --wf-bg:#33271b;
+    --call:#e9edf1; --call-ink:#14181d; --accent:#e0b84a; --warn:#f0a0a0; --focus:#8fbde8;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14181d; --card:#1d232b; --ink:#e9edf1; --soft:#a3adb8; --line:#333c47;
+  --ops:#8fbde8; --ops-bg:#1c2a38; --wf:#e8b07a; --wf-bg:#33271b;
+  --call:#e9edf1; --call-ink:#14181d; --accent:#e0b84a; --warn:#f0a0a0; --focus:#8fbde8;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;padding:16px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.wrap{max-width:860px;margin:0 auto}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.brand{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--soft);font-weight:600}
+.brand b{color:var(--ink);font-weight:700}
+.quiet{background:none;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--soft);white-space:nowrap;min-height:32px}
+.preview{background:var(--wf-bg);color:var(--wf);border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:14px}
+h1{font-family:Georgia,"Times New Roman",serif;font-weight:600;font-size:26px;line-height:1.2;margin:0 0 6px}
+.lede{color:var(--soft);margin:0 0 18px}
+.who{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px}
+.who div{border-left:4px solid var(--ops);background:var(--ops-bg);padding:9px 12px;border-radius:0 8px 8px 0;font-size:14px}
+.who div.wf{border-color:var(--wf);background:var(--wf-bg)}
+.who strong{display:block;font-size:15px}
+.talk{display:flex;align-items:center;gap:14px;margin:4px 0 18px;flex-wrap:wrap}
+.mic{display:inline-flex;align-items:center;gap:10px;background:var(--call);color:var(--call-ink);border:0;border-radius:999px;padding:12px 22px;font-weight:600;font-size:16px;min-height:48px}
+.mic .dot{width:12px;height:12px;border-radius:50%;background:var(--accent)}
+.mic.on{background:var(--warn);color:#fff}
+.mic.on .dot{background:#fff;animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion: reduce){.mic.on .dot{animation:none}}
+.heard{color:var(--soft);font-size:14px;min-height:21px;flex:1 1 220px}
+.heard.err{color:var(--warn)}
+.label{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--soft);font-weight:600;margin:0 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:14px;min-height:40px}
+.chip:hover{border-color:var(--ink)}
+.asked{font-family:Georgia,"Times New Roman",serif;font-size:20px;line-height:1.3;margin:0 0 14px}
+.asked .k{display:block;font:600 12px/1.4 "Segoe UI",system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--soft);margin-bottom:2px}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.view{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--ops);border-radius:8px;padding:14px 16px;transition:box-shadow .2s}
+.view.wf{border-top-color:var(--wf)}
+.view.speaking{box-shadow:0 0 0 3px var(--accent)}
+.view h2{margin:0;font-size:17px}
+.view .role{font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:600;color:var(--ops);margin-bottom:8px}
+.view.wf .role{color:var(--wf)}
+.view p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.call{background:var(--call);color:var(--call-ink);border-radius:8px;padding:14px 16px;margin-bottom:14px;transition:box-shadow .2s}
+.call.speaking{box-shadow:0 0 0 3px var(--accent)}
+.call p.label{color:inherit;opacity:.7;margin-bottom:4px;font-size:12px}
+.call p{margin:0;font-size:17px;overflow-wrap:anywhere}
+.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.play{background:var(--card);border:1px solid var(--ink);border-radius:999px;padding:10px 18px;font-weight:600;min-height:44px}
+.play.nudge{background:var(--accent);border-color:var(--accent);color:#1c2530}
+.sources{font-size:13px;color:var(--soft);border-top:1px solid var(--line);padding-top:10px}
+.sources ul{margin:4px 0 0;padding-left:18px}
+.sources a{color:inherit}
+.outside{font-size:13px;color:var(--warn);margin-bottom:10px}
+details{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+summary{cursor:pointer;font-weight:600}
+.calc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin-top:12px}
+.calc label{display:block;font-size:13px;color:var(--soft)}
+.calc input{width:100%;margin-top:3px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);min-height:40px}
+.result{margin-top:12px;font-size:15px}
+.result .big{font-family:Georgia,"Times New Roman",serif;font-size:22px}
+.result p{margin:6px 0}
+.fine{font-size:12px;color:var(--soft);margin-top:8px}
+.send-instead{background:var(--wf-bg);border-radius:8px;padding:10px 12px;font-size:14px;margin-bottom:14px}
+.send-instead code{display:block;font:inherit;font-weight:600;margin-top:4px;user-select:all}
+[hidden]{display:none !important}
+@media (max-width:600px){
+  body{padding:16px}
+  .who,.views,.calc{grid-template-columns:1fr}
+  h1{font-size:22px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="brand"><b>Shiftwork Solutions</b> &middot; Overtime</div>
+    <button class="quiet" id="sound" type="button" aria-pressed="true">Sound on</button>
+  </div>
+  <div class="preview" id="preview" hidden>Preview. This page is running on sample answers and sends nothing anywhere. Inside an AI chat, the answers come from the overtime knowledge base.</div>
+  <div class="send-instead" id="sendinstead" hidden>This window could not pass your question to the chat. Type or paste it there:<code id="sendtext"></code></div>
+
+  <section id="start">
+    <h1>What is your overtime problem?</h1>
+    <p class="lede">Say it in your own words, or tap a topic. Two advisers answer, and they will not always agree.</p>
+    <div class="who">
+      <div><strong id="opname">Morgan</strong><span id="oprole">Operations</span>: speaks for coverage and cost.</div>
+      <div class="wf"><strong id="wfname">Riley</strong><span id="wfrole">Workforce</span>: speaks for the crews.</div>
+    </div>
+    <div class="talk">
+      <button class="mic" id="mic1" type="button"><span class="dot"></span><span class="t">Talk</span></button>
+      <div class="heard" id="heard1" aria-live="polite"></div>
+    </div>
+    <p class="label">Or start here</p>
+    <div class="chips" id="chips"></div>
+    <details id="calcbox">
+      <summary>Check what an overtime hour really costs you</summary>
+      <div class="calc">
+        <label>Hourly wage ($)<input id="c_wage" type="number" inputmode="decimal" min="1" max="500" step="0.25" value="15"></label>
+        <label>Benefits and overhead (% of wage)<input id="c_load" type="number" inputmode="decimal" min="0" max="150" step="1" value="40"></label>
+        <label>Positions to cover on a shift (optional)<input id="c_pos" type="number" inputmode="numeric" min="1" max="100000" step="1" value=""></label>
+        <label>Absenteeism (%, optional)<input id="c_abs" type="number" inputmode="decimal" min="0" max="60" step="0.1" value=""></label>
+      </div>
+      <div class="result" id="calcout" aria-live="polite"></div>
+      <div class="fine">Method: Shiftwork Solutions. Overtime pays the premium on wages only; benefits are already paid. An idle scheduled hour is a total loss.</div>
+    </details>
+  </section>
+
+  <section id="present" hidden>
+    <p class="asked"><span class="k">You asked</span><span id="q"></span></p>
+    <div class="outside" id="outside" hidden>The knowledge base does not cover this question. What follows is not from Shiftwork Solutions' material.</div>
+    <div class="views">
+      <div class="view" id="v_ops"><h2 id="p_opname">Morgan</h2><div class="role" id="p_oprole">Operations</div><p id="p_optext"></p></div>
+      <div class="view wf" id="v_wf"><h2 id="p_wfname">Riley</h2><div class="role" id="p_wfrole">Workforce</div><p id="p_wftext"></p></div>
+    </div>
+    <div class="call" id="v_call"><p class="label">Your call</p><p id="p_call"></p></div>
+    <div class="bar">
+      <button class="play" id="play" type="button">Play</button>
+      <button class="mic" id="mic2" type="button"><span class="dot"></span><span class="t">Answer</span></button>
+      <button class="quiet" id="back" type="button">Topics</button>
+      <div class="heard" id="heard2" aria-live="polite"></div>
+    </div>
+    <div class="sources" id="sources" hidden><span class="label">Drawn from</span><ul id="srclist"></ul></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var inHost = window.parent !== window;
+  var guides = { operations: { name: 'Morgan', role: 'Operations' }, workforce: { name: 'Riley', role: 'Workforce' } };
+  var topics = [
+    { label: 'What overtime really costs', ask: 'What does an hour of overtime really cost us compared with straight time?' },
+    { label: 'Where it is coming from', ask: 'How do I work out where our overtime is actually coming from?' },
+    { label: 'Hire, or keep the overtime', ask: 'Should we hire more people or keep covering with overtime?' },
+    { label: 'How the crews see it', ask: 'How do employees really feel about overtime?' },
+    { label: 'Who gets the overtime', ask: 'How should we decide who works the overtime?' },
+    { label: 'When high overtime is right', ask: 'When is sustained high overtime actually the right answer?' }
+  ];
+  var current = null;         // the answer on screen
+  var connected = false;      // true once the AI app has answered our hello
+  var soundOn = true;
+  try { if (window.localStorage.getItem('ot_sound') === 'off') { soundOn = false; } } catch (e) { /* storage may be blocked */ }
+
+  // ------------------------------------------------------------------ host
+  var nextId = 1, waiting = {};
+  function post(message) { if (inHost) { window.parent.postMessage(message, '*'); } }
+  function request(method, params) {
+    return new Promise(function (resolve, reject) {
+      if (!inHost) { reject(new Error('no host')); return; }
+      var id = nextId++;
+      waiting[id] = { resolve: resolve, reject: reject };
+      post({ jsonrpc: '2.0', id: id, method: method, params: params || {} });
+      setTimeout(function () { if (waiting[id]) { delete waiting[id]; reject(new Error('timeout')); } }, 15000);
+    });
+  }
+  function notify(method, params) { post({ jsonrpc: '2.0', method: method, params: params || {} }); }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent) { return; }
+    var m = event.data;
+    if (!m || m.jsonrpc !== '2.0') { return; }
+    if (m.id !== undefined && m.id !== null && !m.method) {          // an answer to something we asked
+      var w = waiting[m.id];
+      if (w) { delete waiting[m.id]; if (m.error) { w.reject(m.error); } else { w.resolve(m.result || {}); } }
+      return;
+    }
+    if (m.method === 'ui/notifications/tool-result') { onResult(m.params || {}); }
+    else if (m.method === 'ui/notifications/tool-input') { onInput(m.params || {}); }
+    else if (m.method === 'ui/notifications/host-context-changed') { applyContext(m.params || {}); }
+    else if (m.method === 'ui/resource-teardown') { stopSpeaking(); stopListening(); if (m.id !== undefined) { post({ jsonrpc: '2.0', id: m.id, result: {} }); } }
+    else if (m.method === 'ping') { if (m.id !== undefined) { post({ jsonrpc: '2.0', id: m.id, result: {} }); } }
+    else if (m.id !== undefined && m.id !== null) { post({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } }); }
+  });
+
+  function applyContext(ctx) {
+    if (ctx && (ctx.theme === 'dark' || ctx.theme === 'light')) { document.documentElement.setAttribute('data-theme', ctx.theme); }
+  }
+
+  function connect() {
+    var hello = { protocolVersion: '2026-01-26',
+                  appInfo: { name: 'shiftwork-overtime-panel', version: '0.1.0' }, appCapabilities: {},
+                  clientInfo: { name: 'shiftwork-overtime-panel', version: '0.1.0' }, capabilities: {} };
+    request('ui/initialize', hello).then(function (result) {
+      applyContext(result.hostContext || {});
+      notify('ui/notifications/initialized', {});
+      connected = true;
+      reportSize();
+    }).catch(function () { /* the host never answered: the page still works by tapping */ });
+  }
+
+  function reportSize() {
+    if (!inHost || !connected) { return; }       // the hello comes first; nothing is sent before it
+    var box = document.documentElement.getBoundingClientRect();
+    notify('ui/notifications/size-changed', { width: Math.ceil(box.width), height: Math.ceil(document.documentElement.scrollHeight) });
+  }
+  if (window.ResizeObserver) { new ResizeObserver(reportSize).observe(document.body); }
+
+  // The spec gives ui/message one text block; the SDK sends a list of them.
+  // Try the list first, then the single block.
+  function sendToChat(text) {
+    $('sendinstead').hidden = true;
+    if (!inHost) { return Promise.reject(new Error('no host')); }
+    return request('ui/message', { role: 'user', content: [{ type: 'text', text: text }] })
+      .catch(function () { return request('ui/message', { role: 'user', content: { type: 'text', text: text } }); })
+      .then(function (result) { if (result && result.isError) { throw new Error('refused'); } return result; });
+  }
+
+  function ask(text, heardEl) {
+    stopSpeaking();
+    if (!inHost) { demoAnswer(text); return; }
+    if (heardEl) { setHeard(heardEl, 'Sent: ' + text, false); }
+    sendToChat(text).catch(function () {
+      $('sendtext').textContent = text;
+      $('sendinstead').hidden = false;
+      if (heardEl) { setHeard(heardEl, '', false); }
+    });
+  }
+
+  // ------------------------------------------------------------- rendering
+  function setHeard(el, text, isError) { el.textContent = text; el.className = 'heard' + (isError ? ' err' : ''); }
+
+  function showStart(data) {
+    if (data && data.guides) { guides = data.guides; }
+    if (data && Array.isArray(data.topics) && data.topics.length) { topics = data.topics; }
+    $('opname').textContent = guides.operations.name; $('oprole').textContent = guides.operations.role;
+    $('wfname').textContent = guides.workforce.name; $('wfrole').textContent = guides.workforce.role;
+    var chips = $('chips'); chips.textContent = '';
+    topics.forEach(function (topic) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip'; b.textContent = String(topic.label || '');
+      b.addEventListener('click', function () { ask(String(topic.ask || topic.label || ''), $('heard1')); });
+      chips.appendChild(b);
+    });
+    $('sendinstead').hidden = true;
+    $('present').hidden = true; $('start').hidden = false;
+    reportSize();
+  }
+
+  function showAnswer(data, speakNow) {
+    current = data;
+    var op = data.operations || {}, wf = data.workforce || {};
+    $('q').textContent = String(data.question || '');
+    $('p_opname').textContent = String(op.name || guides.operations.name);
+    $('p_oprole').textContent = String(op.role || guides.operations.role);
+    $('p_optext').textContent = String(op.text || '');
+    $('p_wfname').textContent = String(wf.name || guides.workforce.name);
+    $('p_wfrole').textContent = String(wf.role || guides.workforce.role);
+    $('p_wftext').textContent = String(wf.text || '');
+    $('p_call').textContent = String(data.your_call || '');
+    $('outside').hidden = !data.outside_knowledge_base;
+    var list = $('srclist'); list.textContent = '';
+    (Array.isArray(data.sources) ? data.sources : []).forEach(function (s) {
+      var li = document.createElement('li');
+      if (s && typeof s.url === 'string' && /^https:\/\/shift-work\.com\//.test(s.url)) {
+        var a = document.createElement('a'); a.href = s.url; a.target = '_blank'; a.rel = 'noopener';
+        a.textContent = String(s.title || s.url);
+        a.addEventListener('click', function (e) {
+          if (inHost) { e.preventDefault(); request('ui/open-link', { url: s.url }).catch(function () { window.open(s.url, '_blank', 'noopener'); }); }
+        });
+        li.appendChild(a);
+      } else {
+        li.textContent = String((s && s.title) || '') + (s && s.note ? ' (' + s.note + ')' : '');
+      }
+      list.appendChild(li);
+    });
+    $('sources').hidden = !list.childNodes.length;
+    setHeard($('heard2'), '', false);
+    $('sendinstead').hidden = true;
+    $('start').hidden = true; $('present').hidden = false;
+    reportSize();
+    if (speakNow && soundOn) { speakAnswer(true); }
+  }
+
+  function onInput(params) {
+    var a = params.arguments || {};
+    if (typeof a.operations_view === 'string' && typeof a.workforce_view === 'string') {
+      showAnswer({ question: a.question, your_call: a.your_call,
+                   operations: { name: guides.operations.name, role: guides.operations.role, text: a.operations_view },
+                   workforce: { name: guides.workforce.name, role: guides.workforce.role, text: a.workforce_view },
+                   sources: [] }, false);
+    }
+  }
+
+  function onResult(params) {
+    var data = params.structuredContent;
+    if (!data || typeof data !== 'object') { return; }
+    if (data.view === 'present') { showAnswer(data, true); }
+    else if (data.view === 'start') { showStart(data); }
+  }
+
+  // ------------------------------------------------------------ talk back
+  var synth = window.speechSynthesis || null;
+  var speakingRun = 0;
+
+  function voicesFor() {
+    var all = synth ? synth.getVoices() : [];
+    var en = all.filter(function (v) { return /^en([-_]|$)/i.test(v.lang); });
+    if (!en.length) { en = all; }
+    var local = en.filter(function (v) { return v.localService; });
+    var pool = local.length >= 2 ? local : en;
+    var first = pool[0] || null, second = null;
+    for (var i = 1; i < pool.length; i++) { if (pool[i].name !== (first && first.name)) { second = pool[i]; break; } }
+    return { operations: first, workforce: second || first, same: !second };
+  }
+
+  function sentences(text) {
+    var parts = String(text || '').match(/[^.!?]+[.!?]*\s*/g) || [];
+    var out = [], piece = '';
+    parts.forEach(function (p) { if ((piece + p).length > 220 && piece) { out.push(piece.trim()); piece = ''; } piece += p; });
+    if (piece.trim()) { out.push(piece.trim()); }
+    return out;
+  }
+
+  function mark(id) {
+    ['v_ops', 'v_wf', 'v_call'].forEach(function (x) { $(x).classList.toggle('speaking', x === id); });
+  }
+
+  function stopSpeaking() {
+    speakingRun++;
+    if (synth) { try { synth.cancel(); } catch (e) { /* nothing to stop */ } }
+    mark(null);
+    var play = $('play'); play.textContent = 'Play'; play.classList.remove('nudge');
+  }
+
+  function speakAnswer(automatic) {
+    if (!synth || !current) { return; }
+    stopSpeaking();
+    var run = ++speakingRun, started = false, voices = voicesFor();
+    var op = current.operations || {}, wf = current.workforce || {};
+    var queue = [];
+    function add(card, voice, pitch, text) { sentences(text).forEach(function (s) { queue.push({ card: card, voice: voice, pitch: pitch, text: s }); }); }
+    add('v_ops', voices.operations, voices.same ? 0.9 : 1, (op.name || 'Operations') + '. ' + (op.text || ''));
+    add('v_wf', voices.workforce, voices.same ? 1.15 : 1, (wf.name || 'Workforce') + '. ' + (wf.text || ''));
+    add('v_call', voices.operations, voices.same ? 0.9 : 1, 'Your call. ' + (current.your_call || ''));
+    var play = $('play'); play.textContent = 'Stop';
+    (function next() {
+      if (run !== speakingRun) { return; }
+      var item = queue.shift();
+      if (!item) { stopSpeaking(); return; }
+      var u = new SpeechSynthesisUtterance(item.text);
+      if (item.voice) { u.voice = item.voice; u.lang = item.voice.lang; } else { u.lang = 'en-US'; }
+      u.pitch = item.pitch; u.rate = 1;
+      u.onstart = function () { started = true; if (run === speakingRun) { mark(item.card); } };
+      u.onend = next;
+      u.onerror = function () { if (run === speakingRun) { stopSpeaking(); if (!started) { nudge(); } } };
+      synth.speak(u);
+    })();
+    // Some browsers will not speak until the person has tapped something.
+    if (automatic) { setTimeout(function () { if (run === speakingRun && !started) { stopSpeaking(); nudge(); } }, 1500); }
+  }
+
+  function nudge() { var play = $('play'); play.textContent = 'Tap to hear this'; play.classList.add('nudge'); }
+
+  $('play').addEventListener('click', function () {
+    if ($('play').textContent === 'Stop') { stopSpeaking(); } else { speakAnswer(false); }
+  });
+
+  $('back').addEventListener('click', function () { stopSpeaking(); showStart(null); });
+
+  function showSound() {
+    var b = $('sound');
+    b.textContent = soundOn ? 'Sound on' : 'Sound off';
+    b.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+  }
+  $('sound').addEventListener('click', function () {
+    soundOn = !soundOn;
+    if (!soundOn) { stopSpeaking(); }
+    try { window.localStorage.setItem('ot_sound', soundOn ? 'on' : 'off'); } catch (e) { /* storage may be blocked */ }
+    showSound();
+  });
+  if (!synth) { $('sound').hidden = true; $('play').hidden = true; }
+  else if (synth.onvoiceschanged !== undefined) { synth.onvoiceschanged = function () { /* voices are read when speaking starts */ }; }
+
+  // ---------------------------------------------------------------- talk
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  var listening = null;
+
+  function stopListening() { if (listening) { try { listening.rec.abort(); } catch (e) { /* already stopped */ } } }
+
+  function wireMic(button, heardEl) {
+    var label = button.querySelector('.t'), idle = label.textContent;
+    if (!Recognition) {
+      button.hidden = true;
+      setHeard(heardEl, 'This window cannot listen. Type your question in the chat, or use the microphone in your AI app.', false);
+      return;
+    }
+    button.addEventListener('click', function () {
+      if (listening) { try { listening.rec.stop(); } catch (e) { /* already stopped */ } return; }
+      stopSpeaking();
+      var rec = new Recognition(), finalText = '', failed = false;
+      rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+      listening = { rec: rec };
+      button.classList.add('on'); label.textContent = 'Listening. Tap to stop';
+      setHeard(heardEl, 'Go ahead.', false);
+      rec.onresult = function (event) {
+        var interim = '';
+        for (var i = event.resultIndex; i < event.results.length; i++) {
+          var said = event.results[i][0].transcript;
+          if (event.results[i].isFinal) { finalText += said; } else { interim += said; }
+        }
+        setHeard(heardEl, (finalText + ' ' + interim).trim(), false);
+      };
+      rec.onerror = function (event) {
+        failed = true;
+        var why = event && event.error;
+        if (why === 'not-allowed' || why === 'service-not-allowed') {
+          setHeard(heardEl, 'The microphone is blocked in this window. Type your question in the chat, or use the microphone in your AI app.', true);
+        } else if (why === 'no-speech') {
+          setHeard(heardEl, 'I did not hear anything. Tap and try again.', true);
+        } else if (why !== 'aborted') {
+          setHeard(heardEl, 'Listening did not work here (' + String(why || 'unknown') + '). Type your question in the chat.', true);
+        }
+      };
+      rec.onend = function () {
+        listening = null;
+        button.classList.remove('on'); label.textContent = idle;
+        var text = finalText.replace(/\s+/g, ' ').trim();
+        if (!failed && text) { ask(text.slice(0, 600), heardEl); }
+        else if (!failed) { setHeard(heardEl, '', false); }
+      };
+      try { rec.start(); } catch (e) { listening = null; button.classList.remove('on'); label.textContent = idle; setHeard(heardEl, 'Listening could not start here. Type your question in the chat.', true); }
+    });
+  }
+  wireMic($('mic1'), $('heard1'));
+  wireMic($('mic2'), $('heard2'));
+
+  // ---------------------------------------------------------- cost check
+  // The same arithmetic as cost_check() in overtime_connector.py.
+  function money(n) { return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function num(id) { var v = parseFloat($(id).value); return isFinite(v) ? v : null; }
+  function line(parent, text, cls) { var p = document.createElement('p'); if (cls) { p.className = cls; } p.textContent = text; parent.appendChild(p); }
+
+  function costCheck(wage, load, positions, absent) {
+    var straight = wage * (1 + load / 100), overtime = wage * 1.5, shortCost = overtime - straight;
+    var out = { straight: straight, overtime: overtime, shortCost: shortCost, percent: 100 * shortCost / straight,
+                times: shortCost > 0 ? straight / shortCost : null };
+    if (positions !== null && absent !== null) {
+      var rate = absent / 100, buffered = Math.round(positions / (1 - rate)), extra = Math.max(buffered - Math.round(positions), 0);
+      out.staffing = { buffered: buffered, extra: extra, idle: extra * 8 * straight, lean: Math.round(positions),
+                       absentPeople: positions * rate, cover: positions * rate * 8 * Math.max(shortCost, 0) };
+    }
+    return out;
+  }
+  window.__overtimeCostCheck = costCheck;      // used by the page checks
+
+  function runCalc() {
+    var out = $('calcout'); out.textContent = '';
+    var wage = num('c_wage'), load = num('c_load'), positions = num('c_pos'), absent = num('c_abs');
+    if (wage === null || wage < 1 || wage > 500 || load === null || load < 0 || load > 150) {
+      line(out, 'Enter a wage between $1 and $500 and a benefits figure between 0 and 150.'); reportSize(); return;
+    }
+    if (positions !== null && (positions < 1 || positions > 100000)) { positions = null; }
+    if (absent !== null && (absent < 0 || absent > 60)) { absent = null; }
+    var r = costCheck(wage, load, positions, absent);
+    line(out, 'A loaded straight-time hour costs ' + money(r.straight) + '. An overtime hour costs ' + money(r.overtime) + '.');
+    if (r.shortCost > 0) {
+      line(out, 'Overtime costs ' + r.percent.toFixed(1) + '% more, not 50%.', 'big');
+      line(out, 'One person short costs you ' + money(r.shortCost) + ' an hour. One person too many costs ' + money(r.straight) +
+                ' an hour: ' + r.times.toFixed(1) + ' times more.');
+    } else {
+      line(out, 'At this benefits figure, an overtime hour costs no more than a straight-time hour.', 'big');
+    }
+    if (r.staffing) {
+      line(out, 'To avoid all overtime you would carry ' + r.staffing.buffered + ' people. On a day when everyone shows up, ' +
+                r.staffing.extra + ' have nothing to do: ' + money(r.staffing.idle) + ' lost that day.');
+      line(out, 'Running lean at ' + r.staffing.lean + ', about ' + r.staffing.absentPeople.toFixed(1) +
+                ' are absent on an average day. Covering them with overtime costs ' + money(r.staffing.cover) + ' more than straight time.');
+    }
+    reportSize();
+  }
+  ['c_wage', 'c_load', 'c_pos', 'c_abs'].forEach(function (id) { $(id).addEventListener('input', runCalc); });
+  $('calcbox').addEventListener('toggle', reportSize);
+
+  // -------------------------------------------------------------- preview
+  // Sample answers for the preview page only. In a chat, the AI writes the
+  // answers from the knowledge base. These three are close paraphrases of
+  // the published Overtime Management Guide.
+  var samples = [
+    { match: /cost/i,
+      operations: 'Time and a half sounds like fifty percent more, and it is not. Overtime pays the premium on wages alone, with no added benefits. At fifteen dollars an hour with forty percent loading, straight time costs twenty-one dollars and overtime costs twenty-two fifty. That is about seven percent more. The expensive mistake is carrying people you do not need.',
+      workforce: 'The cost on paper is small, and the cost to people depends on who works it. About one in five want all the overtime they can get. One in five want none. Force it on the wrong group and you pay in turnover, which never shows on the overtime report.',
+      your_call: 'Do you know your real benefit loading, and who on your crews actually wants the hours?',
+      sources: [{ title: 'Overtime Management: How Much Does Overtime Really Cost?', url: 'https://shift-work.com/resources/overtime-management-guide/' }] },
+    { match: /feel|crews|who|decide/i,
+      operations: 'I need the hours covered, and I do not much mind who covers them. If one in five of the crew want every hour they can get, send the overtime to them first. I get reliable coverage from people who want to be there.',
+      workforce: 'Spreading overtime evenly feels fair and is not. The people who want none are often your steadiest performers, and forcing weekends on them is how you lose them. What people resent most is the surprise. The same overtime announced on Tuesday instead of Friday afternoon lands very differently.',
+      your_call: 'How is overtime handed out today: by seniority, evenly, or to whoever says yes?',
+      sources: [{ title: 'Overtime Management: Can More Overtime Mean Happier Employees?', url: 'https://shift-work.com/resources/overtime-management-guide/' }] },
+    { match: /./,
+      operations: 'Start with where the overtime comes from. If you are short of people, overtime fills the gap by default. If demand swings, some overtime at the peak is the right tool. If the schedule shuts down and then scrambles to catch up, the design is the source.',
+      workforce: 'Watch for the spiral. High hours drive people out, the vacancies create more overtime, and the people left carry it. And when people have come to depend on the overtime income, taking it away hurts them as much as piling it on.',
+      your_call: 'Which is it at your plant: short of people, swinging demand, or the schedule itself?',
+      sources: [{ title: 'Overtime Management: When Does Overtime Signal a Deeper Problem?', url: 'https://shift-work.com/resources/overtime-management-guide/' }] }
+  ];
+  function demoAnswer(text) {
+    var pick = samples.filter(function (s) { return s.match.test(text); })[0];
+    showAnswer({ question: text, your_call: pick.your_call,
+                 operations: { name: guides.operations.name, role: guides.operations.role, text: pick.operations },
+                 workforce: { name: guides.workforce.name, role: guides.workforce.role, text: pick.workforce },
+                 sources: pick.sources }, true);
+  }
+
+  // ----------------------------------------------------------------- go
+  showSound();
+  showStart(null);
+  runCalc();
+  if (inHost) { connect(); } else { $('preview').hidden = false; }
+})();
+</script>
+</body>
+</html>
+<!-- I did no harm and this file is not truncated -->
