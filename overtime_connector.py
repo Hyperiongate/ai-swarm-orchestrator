@@ -2,7 +2,7 @@
 The Overtime Connector - engine
 File: overtime_connector.py
 Created: December 27, 2026
-Last Updated: December 27, 2026 - the cost comparison is stated as ADVERSE COST (Jim's ruling)
+Last Updated: December 27, 2026 - the adviser asks for the manager's own burden rate (Jim's ruling)
 
 PURPOSE:
     A connector (a remote MCP server) that a plant manager adds to his OWN AI
@@ -64,7 +64,7 @@ CHANGELOG:
      17.9% more and 5.6 times, outside Jim's own rules of thumb. He checked it
      at 50% (1.5 x 21 = 31.50 against 1.5 x 1.1 x 21 = 34.65, a difference of
      3.15) and ruled: state the assumptions and the result together. That
-     sentence is ASSUMPTION below. benefit_loading_percent now defaults to 50
+     sentence is ASSUMPTION below. The straight-time burden now defaults to 50
      (it was 40) here and in the panel. The published guide's own example
      ($15, 40%, no burden: $21.00 against $22.50) is unchanged in the
      knowledge base and still reproduces when those figures are passed in.
@@ -79,6 +79,18 @@ CHANGELOG:
      now say this, overtime_start and the cost check give both, the cost
      check's lines and two result names say "adverse cost", and the panel
      matches.
+  5. ASK HIM FOR HIS BURDEN RATE (ruled about 10:40 the same day). Jim: ask
+     the manager his estimated all-in burden rate on straight-time wages,
+     remind him what is in it (vacations, holidays, benefits, payroll taxes),
+     tell him most companies are between 40 and 65%, tell him the overtime
+     burden is assumed at 10% (payroll taxes and maybe the 401k plan), and
+     work out his adverse cost of overtime against overstaffing from there.
+     BURDEN_QUESTION and OVERTIME_BURDEN_NOTE below are that script;
+     overtime_start gives it to the manager's AI as step 5. cost_check() now
+     needs only the burden rate: hourly_wage is optional (the comparison does
+     not depend on the wage; without one the answer is a percent of the wage).
+     Its input is renamed straight_time_burden_percent (it was
+     benefit_loading_percent), and the result says when 50% was assumed.
 - December 27, 2026: INITIAL IMPLEMENTATION.
 
 AUTHOR: Jim @ Shiftwork Solutions LLC (managed by Claude)
@@ -115,7 +127,12 @@ MAX_QUESTION_CHARS = 300
 
 # Jim's rulings, December 27, 2026.
 DEFAULT_OVERTIME_BURDEN = 10.0      # percent on top of the overtime wage: payroll tax, 401k match, workers' comp
-DEFAULT_BENEFIT_LOADING = 50.0      # percent on top of the straight-time wage: benefits, paid time off, training, overhead
+DEFAULT_STRAIGHT_TIME_BURDEN = 50.0  # percent on top of the straight-time wage, used only when the manager gives none
+BURDEN_QUESTION = ('What is your estimated all-in burden rate on straight-time wages? That is everything you pay on top '
+                   'of the wage itself: vacations, holidays, benefits and payroll taxes. For most companies it is '
+                   'somewhere between 40 and 65 percent.')
+OVERTIME_BURDEN_NOTE = ('For overtime we will assume a burden rate of 10 percent, which is payroll taxes and perhaps '
+                        'your 401k plan.')
 ADVERSE_COST = ('Adverse cost is avoidable cost: what you pay above the lowest cost of covering the work. An overtime '
                 'hour does cost more than a straight-time hour, so when staffing is exactly right the lowest cost is '
                 'straight time. One person short, you cover with overtime, and the adverse cost is only the difference '
@@ -150,9 +167,10 @@ How this consultation runs:
 2. For each question from the manager: call overtime_search first, then call overtime_present with each adviser's answer, the entry ids you used, and one question that hands the decision back to the manager.
 3. The shift work substance comes from the knowledge base entries, in Jim Dillingham's wording and numbers. If the entries do not cover a question, say so plainly; do not fill the gap with general knowledge presented as his.
 4. The cost comparison is always about adverse cost; say so, because managers hear it and object that overtime costs more than straight time. It does. {adverse} {assumption} Across operations the range is 10 to 20 times; some entries say ten times and one says 20 times. Give it as that range, and as significantly more expensive either way. Always give the assumptions with the figure.
-5. Before advising on this plant, ask for its facts, one question at a time: where the overtime falls (which crews, which days), the absenteeism rate, how overtime is assigned, and how much notice people get. Use overtime_cost_check for any arithmetic on the manager's own figures.
-6. The answers are read aloud in the panel. Keep each adviser to about 70 words, in plain speech, with no lists or symbols.
-7. Nothing the manager says is stored by this connector.
+5. Before giving any cost figure, ask the manager this, in these words or close to them: "{burden_question}" Then tell him: "{overtime_note}" Then call overtime_cost_check with his figure as straight_time_burden_percent and give him his own adverse cost of understaffing against overstaffing. It needs nothing else; an hourly wage only turns the answer into dollars. If he does not know his burden rate, use 50 percent and say that it is an assumption.
+6. Before advising on this plant, ask for its other facts, one question at a time: where the overtime falls (which crews, which days), the absenteeism rate, how overtime is assigned, and how much notice people get. Use overtime_cost_check for any arithmetic on the manager's own figures.
+7. The answers are read aloud in the panel. Keep each adviser to about 70 words, in plain speech, with no lists or symbols.
+8. Nothing the manager says is stored by this connector.
 
 Topics the knowledge base covers:
 {topics}
@@ -364,38 +382,56 @@ def _number(args, name, low, high, default=None, optional=False):
 
 def cost_check(args):
     """
-    The overtime cost comparison from the Overtime Management Guide and
-    Lesson #16 (the hidden cost of overstaffing), on the manager's own numbers.
+    The adverse cost comparison from the Overtime Management Guide and
+    Lesson #16 (the hidden cost of overstaffing), on the manager's own figures.
 
-      loaded straight-time hour = wage x (1 + benefit loading)
+    The only figure it needs is his all-in burden rate on straight-time wages
+    (Jim, December 27, 2026: ask him for it; most companies are between 40 and
+    65%). The wage is optional: the comparison does not depend on it, so
+    without a wage the answer is given as a percent of the wage, and with one
+    in dollars.
+
+      loaded straight-time hour = wage x (1 + straight-time burden)
       overtime hour             = wage x overtime multiplier x (1 + overtime burden)
-                                  The burden is what is still paid on an overtime
-                                  wage: payroll tax (about 7.5%), the 401k match,
-                                  workers' comp. Jim's figure: 10%.
+                                  The overtime burden is what is still paid on
+                                  an overtime wage: payroll tax (about 7.5%) and
+                                  perhaps the 401k plan. Jim's figure: 10%.
       ADVERSE cost (avoidable cost: what is paid above the lowest cost of covering the work)
         one person short, per hour:    overtime hour - loaded straight-time hour
         one person too many, per hour: the whole loaded straight-time hour (the right cost was zero)
     """
-    wage = _number(args, 'hourly_wage', 1, 500)
-    load = _number(args, 'benefit_loading_percent', 0, 150, DEFAULT_BENEFIT_LOADING)
+    wage = _number(args, 'hourly_wage', 1, 500, optional=True)
+    assumed = args.get('straight_time_burden_percent') is None
+    load = _number(args, 'straight_time_burden_percent', 0, 150, DEFAULT_STRAIGHT_TIME_BURDEN)
     multiplier = _number(args, 'overtime_multiplier', 1, 3, 1.5)
     burden = _number(args, 'overtime_burden_percent', 0, 30, DEFAULT_OVERTIME_BURDEN)
 
-    straight = wage * (1 + load / 100.0)
-    overtime = wage * multiplier * (1 + burden / 100.0)
-    short_cost = overtime - straight
+    straight_x = 1 + load / 100.0                           # as a multiple of the wage
+    overtime_x = multiplier * (1 + burden / 100.0)
+    short_x = overtime_x - straight_x
     result = {
-        'inputs': {'hourly_wage': wage, 'benefit_loading_percent': load,
+        'inputs': {'hourly_wage': wage, 'straight_time_burden_percent': load,
                    'overtime_multiplier': multiplier, 'overtime_burden_percent': burden},
-        'loaded_straight_time_hour': round(straight, 2),
-        'overtime_hour': round(overtime, 2),
-        'overtime_premium_per_hour': round(short_cost, 2),
-        'overtime_premium_percent': round(100.0 * short_cost / straight, 1),
-        'adverse_cost_per_hour_one_person_short': round(short_cost, 2),
-        'adverse_cost_per_hour_one_person_over': round(straight, 2),
+        'straight_time_burden_was_assumed': assumed,
+        'overtime_premium_percent': round(100.0 * short_x / straight_x, 1),
     }
-    if short_cost > 0:
-        result['overstaffing_costs_this_many_times_more'] = round(straight / short_cost, 1)
+    if wage is None:
+        result.update({
+            'loaded_straight_time_hour_percent_of_wage': round(100.0 * straight_x, 1),
+            'overtime_hour_percent_of_wage': round(100.0 * overtime_x, 1),
+            'adverse_cost_one_person_short_percent_of_wage': round(100.0 * short_x, 1),
+            'adverse_cost_one_person_over_percent_of_wage': round(100.0 * straight_x, 1),
+        })
+    else:
+        result.update({
+            'loaded_straight_time_hour': round(wage * straight_x, 2),
+            'overtime_hour': round(wage * overtime_x, 2),
+            'overtime_premium_per_hour': round(wage * short_x, 2),
+            'adverse_cost_per_hour_one_person_short': round(wage * short_x, 2),
+            'adverse_cost_per_hour_one_person_over': round(wage * straight_x, 2),
+        })
+    if short_x > 1e-9:
+        result['overstaffing_costs_this_many_times_more'] = round(straight_x / short_x, 1)
     else:
         result['note'] = ('At these figures an overtime hour costs no more than a loaded straight-time hour, so overtime '
                           'is the lowest-cost way to cover the hour and being one person short carries no adverse cost.')
@@ -408,32 +444,54 @@ def cost_check(args):
         buffered = int(round(positions / (1 - rate)))
         extra = max(buffered - int(round(positions)), 0)
         expected_absent = positions * rate
-        result['staffing'] = {
+        staffing = {
             'positions_to_cover': positions, 'absenteeism_percent': absent, 'shift_hours': hours,
             'headcount_to_avoid_all_overtime': buffered,
             'people_idle_on_a_full_attendance_day': extra,
-            'idle_cost_on_a_full_attendance_day': round(extra * hours * straight, 2),
             'lean_headcount': int(round(positions)),
             'people_absent_on_an_average_day': round(expected_absent, 1),
-            'extra_cost_of_covering_them_with_overtime': round(expected_absent * hours * max(short_cost, 0), 2),
             'overtime_to_expect_percent': absent,
             'rule': 'The best-run operations target an overtime percentage close to their absenteeism rate, '
                     'rather than staffing up to eliminate overtime.',
         }
+        if wage is not None:
+            staffing['idle_cost_on_a_full_attendance_day'] = round(extra * hours * wage * straight_x, 2)
+            staffing['extra_cost_of_covering_them_with_overtime'] = round(
+                expected_absent * hours * wage * max(short_x, 0), 2)
+        result['staffing'] = staffing
     return result
 
 
 def cost_check_text(result):
-    lines = [
-        f"Loaded straight-time hour: ${result['loaded_straight_time_hour']:.2f}",
-        f"Overtime hour: ${result['overtime_hour']:.2f}",
-        f"An overtime hour costs ${result['overtime_premium_per_hour']:.2f} more, "
-        f"which is {result['overtime_premium_percent']}% more than a loaded straight-time hour.",
-        f"Adverse cost of being one person short: ${max(result['adverse_cost_per_hour_one_person_short'], 0):.2f} per hour "
-        f"(the overtime hour less the straight-time hour).",
-        f"Adverse cost of having one person too many: ${result['adverse_cost_per_hour_one_person_over']:.2f} per hour "
-        f"(the whole loaded straight-time hour, because the right cost was zero).",
-    ]
+    inputs = result['inputs']
+    lines = []
+    if result['straight_time_burden_was_assumed']:
+        lines.append(f"The {inputs['straight_time_burden_percent']:g}% straight-time burden used here is an assumption, not the "
+                     f"manager's figure. Say so, and ask him: {BURDEN_QUESTION}")
+    if inputs['hourly_wage'] is None:
+        lines += [
+            f"With a straight-time burden of {inputs['straight_time_burden_percent']:g}% and an overtime burden of "
+            f"{inputs['overtime_burden_percent']:g}%:",
+            f"A loaded straight-time hour costs {result['loaded_straight_time_hour_percent_of_wage']:g}% of the hourly wage. "
+            f"An overtime hour costs {result['overtime_hour_percent_of_wage']:g}% of the hourly wage, "
+            f"which is {result['overtime_premium_percent']}% more.",
+            f"Adverse cost of being one person short: {max(result['adverse_cost_one_person_short_percent_of_wage'], 0):g}% "
+            f"of the hourly wage, per hour (the overtime hour less the straight-time hour).",
+            f"Adverse cost of having one person too many: {result['adverse_cost_one_person_over_percent_of_wage']:g}% "
+            f"of the hourly wage, per hour (the whole loaded straight-time hour, because the right cost was zero).",
+            'Give an hourly wage to see these in dollars.',
+        ]
+    else:
+        lines += [
+            f"Loaded straight-time hour: ${result['loaded_straight_time_hour']:.2f}",
+            f"Overtime hour: ${result['overtime_hour']:.2f}",
+            f"An overtime hour costs ${result['overtime_premium_per_hour']:.2f} more, "
+            f"which is {result['overtime_premium_percent']}% more than a loaded straight-time hour.",
+            f"Adverse cost of being one person short: ${max(result['adverse_cost_per_hour_one_person_short'], 0):.2f} per hour "
+            f"(the overtime hour less the straight-time hour).",
+            f"Adverse cost of having one person too many: ${result['adverse_cost_per_hour_one_person_over']:.2f} per hour "
+            f"(the whole loaded straight-time hour, because the right cost was zero).",
+        ]
     if 'overstaffing_costs_this_many_times_more' in result:
         lines.append(f"On these figures, the adverse cost of overstaffing is {result['overstaffing_costs_this_many_times_more']} "
                      f"times the adverse cost of understaffing. {RULE_OF_THUMB}")
@@ -441,19 +499,21 @@ def cost_check_text(result):
         lines.append(result['note'])
     staffing = result.get('staffing')
     if staffing:
+        idle = (f", which costs ${staffing['idle_cost_on_a_full_attendance_day']:,.2f} that day"
+                if 'idle_cost_on_a_full_attendance_day' in staffing else '')
+        cover = (f"; covering them with overtime costs ${staffing['extra_cost_of_covering_them_with_overtime']:,.2f} "
+                 f"more than straight time that day" if 'extra_cost_of_covering_them_with_overtime' in staffing else '')
         lines += [
             f"Staffing to avoid all overtime: {staffing['headcount_to_avoid_all_overtime']} people. On a day when "
-            f"everyone shows up, {staffing['people_idle_on_a_full_attendance_day']} have nothing to do, which costs "
-            f"${staffing['idle_cost_on_a_full_attendance_day']:,.2f} that day.",
+            f"everyone shows up, {staffing['people_idle_on_a_full_attendance_day']} have nothing to do{idle}.",
             f"Staffing lean: {staffing['lean_headcount']} people. On an average day about "
-            f"{staffing['people_absent_on_an_average_day']} are absent; covering them with overtime costs "
-            f"${staffing['extra_cost_of_covering_them_with_overtime']:,.2f} more than straight time that day.",
+            f"{staffing['people_absent_on_an_average_day']} are absent{cover}.",
             staffing['rule'],
         ]
     lines.append('Method: Shiftwork Solutions, Overtime Management Guide and the adverse cost of overstaffing. '
-                 f"A straight-time hour carries a burden of {result['inputs']['benefit_loading_percent']:g}% (benefits, paid time "
-                 f"off, training, overhead). An overtime hour carries the wage premium and an overtime burden of "
-                 f"{result['inputs']['overtime_burden_percent']:g}% (payroll tax, 401k match, workers' comp) but no added "
+                 f"A straight-time hour carries a burden of {inputs['straight_time_burden_percent']:g}% (vacations, holidays, "
+                 f"benefits and payroll taxes). An overtime hour carries the wage premium and an overtime burden of "
+                 f"{inputs['overtime_burden_percent']:g}% (payroll taxes and perhaps the 401k plan) but no added "
                  'benefits. An idle scheduled hour is a total loss.')
     lines.append('What adverse cost means: ' + ADVERSE_COST)
     lines.append('Standard statement: ' + ASSUMPTION)
@@ -509,15 +569,15 @@ def tool_list():
             'inputSchema': {
                 'type': 'object',
                 'properties': {
-                    'hourly_wage': {'type': 'number', 'description': 'Base hourly wage in dollars.'},
-                    'benefit_loading_percent': {'type': 'number', 'description': 'The straight-time burden: benefits, paid time off, training and overhead as a percent of the wage. Default 50.'},
+                    'straight_time_burden_percent': {'type': 'number', 'description': "The manager's all-in burden rate on straight-time wages, as a percent of the wage: vacations, holidays, benefits and payroll taxes. Most companies are between 40 and 65. Ask him for it; 50 is assumed only if he does not know."},
+                    'hourly_wage': {'type': 'number', 'description': 'Optional. Base hourly wage in dollars. Without it the answer is given as a percent of the wage.'},
                     'overtime_multiplier': {'type': 'number', 'description': 'Default 1.5 (time and a half).'},
-                    'overtime_burden_percent': {'type': 'number', 'description': "What is still paid on top of an overtime wage: payroll tax, 401k match, workers' comp. Default 10."},
+                    'overtime_burden_percent': {'type': 'number', 'description': 'What is still paid on top of an overtime wage: payroll taxes and perhaps the 401k plan. Assumed 10; change it only if the manager gives his own figure.'},
                     'positions_to_cover': {'type': 'number', 'description': 'Optional. Positions that must be filled on a shift.'},
                     'absenteeism_percent': {'type': 'number', 'description': 'Optional. Average percent of people absent on a given day.'},
                     'shift_hours': {'type': 'number', 'description': 'Optional. Hours in a shift. Default 8.'},
                 },
-                'required': ['hourly_wage'], 'additionalProperties': False,
+                'required': [], 'additionalProperties': False,
             },
             'annotations': dict(read_only, title='Overtime cost check'),
         },
@@ -584,11 +644,13 @@ def call_tool(name, args):
                 op_name=op['name'], op_role=op['role'], op_for=op['speaks_for'],
                 wf_name=wf['name'], wf_role=wf['role'], wf_for=wf['speaks_for'],
                 topics='\n'.join(f"- {topic['label']}" for topic in TOPICS),
-                count=count, layer_note=layer_note, assumption=ASSUMPTION, adverse=ADVERSE_COST)
+                count=count, layer_note=layer_note, assumption=ASSUMPTION, adverse=ADVERSE_COST,
+                burden_question=BURDEN_QUESTION, overtime_note=OVERTIME_BURDEN_NOTE)
             if not count:
                 return _text_result('The overtime knowledge base is not loaded on the server, so a consultation '
                                     'cannot run right now.', is_error=True)
-            return _text_result(text, {'view': 'start', 'guides': _guides_public(), 'topics': TOPICS, 'entries': count})
+            return _text_result(text, {'view': 'start', 'guides': _guides_public(), 'topics': TOPICS, 'entries': count,
+                                       'burden_question': BURDEN_QUESTION, 'overtime_burden_note': OVERTIME_BURDEN_NOTE})
 
         if name == 'overtime_search':
             query = _clean(args, 'query', 300)

@@ -1,9 +1,10 @@
 # The Overtime Connector (inside the AI Swarm Orchestrator)
 
-Updated later on 27 December 2026 with Jim's four rulings (a 10% overtime
-burden; a 50% straight-time burden; overstaffing costs 10 to 20 times as much
-as understaffing; and the comparison is of adverse cost). See "Jim's rulings"
-below.
+Updated later on 27 December 2026 with Jim's five rulings (a 10% overtime
+burden; a 50% straight-time burden when the manager has no figure;
+overstaffing costs 10 to 20 times as much as understaffing; the comparison is
+of adverse cost; and the adviser asks the manager for his own burden rate).
+See "Jim's rulings" below.
 
 Added 27 December 2026, from Jim's voice design that morning: a plant manager
 connects Jim's app to his own AI, and everything happens in his own chat. He
@@ -20,7 +21,7 @@ and one panel:
 | --- | --- |
 | `overtime_start` | Explains how a consultation runs, lists the topics, opens the panel |
 | `overtime_search` | Returns the best matching entries from the overtime knowledge base |
-| `overtime_cost_check` | Jim's cost arithmetic on the manager's own figures |
+| `overtime_cost_check` | The manager's adverse cost, worked from his own burden rate |
 | `overtime_present` | Shows and speaks one answer: both advisers, then "your call" |
 
 The two advisers disagree on purpose. **Morgan (Operations)** speaks for
@@ -104,12 +105,12 @@ consultation."**
 
 Tested 27 December 2026, all passing:
 
-- **25 server tests** (`tests/overtime/test_overtime_server.py`): the key in
+- **27 server tests** (`tests/overtime/test_overtime_server.py`): the key in
   all three forms, locked with no key, a short key, the guessing limit, the
   whole connector conversation, every tool, bad input, the public layer alone,
   that nothing a manager says reaches the log, and the two cost examples
   below.
-- **85 browser checks** (`tests/overtime/page_checks.py`) in a real Chromium:
+- **98 browser checks** (`tests/overtime/page_checks.py`) in a real Chromium:
   the preview at desktop and phone width, the cost check, the voice order and
   two voices, sound off, the microphone, a blocked microphone, and the panel
   inside a stand-in AI app speaking the real message format, including that
@@ -167,8 +168,39 @@ Tested 27 December 2026, all passing:
    time, the cost check's lines read "Adverse cost of being one person short"
    and "Adverse cost of having one person too many", and the panel's
    calculator explains it under the figures.
+5. **Ask the manager for his own burden rate.** Before any cost figure, the
+   adviser asks: "What is your estimated all-in burden rate on straight-time
+   wages? That is everything you pay on top of the wage itself: vacations,
+   holidays, benefits and payroll taxes. For most companies it is somewhere
+   between 40 and 65 percent." Then: "For overtime we will assume a burden
+   rate of 10 percent, which is payroll taxes and perhaps your 401k plan."
+   The cost check then works out his adverse cost from that one figure. It no
+   longer needs a wage: without one the answer is a percent of the wage, and
+   with one it is in dollars. If he does not know his burden rate, 50% is
+   used and the answer says it is an assumption. The panel's calculator opens
+   with the same question.
 
 ## Things for Jim to decide
+
+0. **What the answer looks like across "40 to 65 percent".** With the
+   overtime burden at 10%, an overtime hour is always 165% of the wage, so the
+   result swings a long way with the manager's answer:
+
+   | His straight-time burden | Adverse cost of overstaffing, in times the adverse cost of understaffing |
+   | --- | --- |
+   | 40% | 5.6 |
+   | 45% | 7.2 |
+   | 50% | 10 |
+   | 55% | 15.5 |
+   | 57% | about 20 |
+   | 60% | 32 |
+   | 65% | overtime costs the same as straight time, so being short has no adverse cost |
+
+   The 10 to 20 times rule of thumb covers burden rates of 50% to 57%. A
+   manager at 40% will be shown 5.6 next to that rule of thumb, and one at 65%
+   will be told overtime is no dearer than straight time. Both follow from the
+   arithmetic. Decide whether the rule of thumb line should still be shown
+   when his own figure falls outside it.
 
 1. **The published guide uses different assumptions.** Its worked example
    ($15 an hour, 40% loading, no overtime burden: $21.00 against $22.50,

@@ -2,7 +2,7 @@
 The Overtime Connector - panel checks in a real browser
 File: tests/overtime/page_checks.py
 Created: December 27, 2026
-Last Updated: December 27, 2026 - the cost check speaks of adverse cost (Jim's ruling)
+Last Updated: December 27, 2026 - the cost check asks for the manager's burden rate (Jim's ruling)
 
 PURPOSE:
     Opens templates/overtime_panel.html in Chromium twice: on its own (the
@@ -92,7 +92,7 @@ def check(name, condition, detail=''):
         print('  FAIL', name, detail)
 
 
-START = {'view': 'start', 'entries': 90,
+START = {'view': 'start', 'entries': 90, 'burden_question': 'QUESTION FROM THE CONNECTOR', 'overtime_burden_note': 'NOTE FROM THE CONNECTOR',
          'guides': {'operations': {'name': 'Morgan', 'role': 'Operations'}, 'workforce': {'name': 'Riley', 'role': 'Workforce'}},
          'topics': [{'label': 'Topic one', 'ask': 'First question?'}, {'label': 'Topic two', 'ask': 'Second question?'}]}
 ANSWER = {'view': 'present', 'question': 'What does it cost?', 'your_call': 'Do you know your loading?',
@@ -122,8 +122,21 @@ def preview_checks(browser, width, shots):
     # the cost check: Jim's two published examples
     page.click('#calcbox summary')
     out = page.inner_text('#calcout')
-    check(f'{tag} default: Jim\'s standard assumptions', page.input_value('#c_bur') == '10' and page.input_value('#c_load') == '50'
-          and '$22.50' in out and '$24.75' in out and '10.0% more' in out and '10.0 times' in out and '10 to 20 times' in out, out)
+    box = page.inner_text('#calcbox')
+    check(f'{tag} asks for the burden rate', 'all-in burden rate on straight-time wages' in box
+          and 'vacations, holidays, benefits and payroll taxes' in box and 'between 40 and 65 percent' in box)
+    check(f'{tag} states the assumed overtime burden', 'assume a burden rate of 10 percent, which is payroll taxes and perhaps your 401k plan' in box)
+    check(f'{tag} default: Jim\'s standard assumptions, no wage needed', page.input_value('#c_bur') == '10'
+          and page.input_value('#c_load') == '50' and page.input_value('#c_wage') == ''
+          and '150% of the wage' in out and '165% of the wage' in out and '15% of the wage' in out and '$' not in out
+          and '10.0% more' in out and '10.0 times' in out and '10 to 20 times' in out, out)
+    page.fill('#c_load', '65')
+    check(f'{tag} at 65% overtime is no dearer', 'being short carries no adverse cost' in page.inner_text('#calcout'), page.inner_text('#calcout'))
+    page.fill('#c_load', '45')
+    out = page.inner_text('#calcout')
+    check(f'{tag} at 45%', '145% of the wage' in out and '20% of the wage' in out and ('7.2 times' in out or '7.3 times' in out), out)
+    page.fill('#c_load', '50')
+    out = page.inner_text('#calcout')
     check(f'{tag} the assumptions are stated', 'a 50% burden on straight time' in page.inner_text('#calcbox')
           and 'the adverse cost of overstaffing is 10 times the adverse cost of understaffing' in page.inner_text('#calcbox'))
     check(f'{tag} adverse cost is explained', 'Adverse cost is avoidable cost' in page.inner_text('#calcbox')
@@ -149,8 +162,13 @@ def preview_checks(browser, width, shots):
     page.fill('#c_pos', '77'); page.fill('#c_abs', '8.6')
     out = page.inner_text('#calcout')
     check(f'{tag} staffing lines shown', '84 people' in out and '7 have nothing to do' in out and '$2,240.00' in out, out)
-    page.fill('#c_wage', '')
-    check(f'{tag} empty wage is explained', 'Enter a wage' in page.inner_text('#calcout'))
+    page.fill('#c_wage', '900')
+    check(f'{tag} a silly wage is explained', 'Enter a wage between $1 and $500, or leave it blank' in page.inner_text('#calcout'))
+    page.fill('#c_wage', ''); page.fill('#c_load', '')
+    check(f'{tag} an empty burden rate is explained', 'Enter your straight-time burden rate' in page.inner_text('#calcout'))
+    page.fill('#c_load', '50'); page.fill('#c_pos', '77'); page.fill('#c_abs', '8.6')
+    out = page.inner_text('#calcout')
+    check(f'{tag} headcounts need no wage', '84 people' in out and '7 have nothing to do.' in out and '$' not in out, out)
     page.fill('#c_wage', '20'); page.fill('#c_load', '70'); page.fill('#c_bur', '10')
     check(f'{tag} high loading case', 'being short carries no adverse cost' in page.inner_text('#calcout'))
 
@@ -213,6 +231,8 @@ def host_checks(browser, shots):
     page.evaluate('(d) => window.tell("ui/notifications/tool-result", {content:[], structuredContent:d})', START)
     frame.locator('#chips .chip').nth(1).wait_for()
     check('host: topics come from the connector', frame.locator('#chips .chip').all_inner_texts() == ['Topic one', 'Topic two'])
+    check('host: the burden question comes from the connector', frame.locator('#burdenq').text_content() == 'QUESTION FROM THE CONNECTOR'
+          and frame.locator('#burdennote').text_content() == 'NOTE FROM THE CONNECTOR')
 
     # a topic goes to the chat as the manager's message
     page.evaluate('window.got.length = 0')
