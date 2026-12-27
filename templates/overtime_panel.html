@@ -3,7 +3,7 @@
 The Overtime Connector - the panel drawn inside the manager's AI chat
 File: templates/overtime_panel.html
 Created: December 27, 2026
-Last Updated: December 27, 2026 - the cost check asks for the manager's burden rate (Jim's ruling)
+Last Updated: December 27, 2026 - assumed burdens are 65% and 14% (what Jim's workbooks show)
 
 PURPOSE:
     One self-contained page (no outside scripts, styles, fonts or network
@@ -22,11 +22,33 @@ NOTES FOR WHOEVER WORKS ON THIS NEXT:
       ui/notifications/tool-input, ui/notifications/tool-result,
       ui/notifications/size-changed, ui/message. No SDK is bundled.
     - All text from the AI is put on the page as text, never as HTML.
-    - The cost check here is the same arithmetic as cost_check() in
-      overtime_connector.py. Change both.
+    - The cost check here is the same arithmetic as cost_check() and
+      cost_of_time() in overtime_connector.py. Change both. The page checks
+      (tests/overtime/page_checks.py) compare them on several cases.
+    - The line in the script that sets COST is filled in by the server
+      (overtime_connector.panel_html swaps its marker for the questions).
+      Opened as a bare file, the closer estimate is simply not shown.
     - Nothing is stored except the sound on/off choice, kept in this browser.
 
 CHANGELOG:
+- December 27, 2026 (seventh change that day): Jim's rulings after seeing his
+  workbooks' figures. The burden question says "between 50 and 75 percent",
+  the assumed overtime burden is 14%, and the straight-time box starts at 65.
+  The question, the overtime sentence, the standard statement and the two
+  starting figures are now written in by the server with the cost questions
+  (they live in overtime_connector.py), so this page cannot disagree with the
+  connector. The text below is only what shows if the page is opened as a
+  bare file; the server tests check it matches.
+- December 27, 2026 (sixth change that day): THE CLOSER ESTIMATE. Under the
+  burden-rate box there is now "Not sure of your burden rate? Build a closer
+  estimate": boxes for vacation, holidays, medical, 401k and the rest. Each
+  shows its typical value in grey; whatever is left blank is filled in with
+  it. The boxes are drawn from the cost questions the server writes into this
+  page (data/overtime_cost_questions.json), so the page and the connector
+  ask the same things. The arithmetic (costOfTime) is the same as
+  cost_of_time() in overtime_connector.py, and the page checks compare the
+  two. The "rule of thumb is 10 to 20 times" line is gone from the result:
+  the manager's own number stands on its own (Jim).
 - December 27, 2026 (fifth change that day): the cost check now opens with
   Jim's question (your all-in burden rate on straight-time wages; what is in
   it; most companies 40 to 65%), states the assumed 10% overtime burden, and
@@ -127,7 +149,11 @@ details{background:var(--card);border:1px solid var(--line);border-radius:8px;pa
 summary{cursor:pointer;font-weight:600}
 .calc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin-top:12px}
 .calc label{display:block;font-size:13px;color:var(--soft)}
-.calc input{width:100%;margin-top:3px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);min-height:40px}
+.calc input,.calc select{width:100%;margin-top:3px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);min-height:40px;color:var(--ink);font:inherit}
+.calc input::placeholder{color:var(--soft);opacity:.75}
+.calc input:disabled{opacity:.45}
+#closer{margin-top:14px;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 0;background:none}
+#closer .quiet{margin-top:10px}
 .result{margin-top:12px;font-size:15px}
 .result .big{font-family:Georgia,"Times New Roman",serif;font-size:22px}
 .result p{margin:6px 0}
@@ -168,17 +194,27 @@ summary{cursor:pointer;font-weight:600}
     <div class="chips" id="chips"></div>
     <details id="calcbox">
       <summary>What is your burden rate? See your adverse cost</summary>
-      <p class="ask" id="burdenq">What is your estimated all-in burden rate on straight-time wages? That is everything you pay on top of the wage itself: vacations, holidays, benefits and payroll taxes. For most companies it is somewhere between 40 and 65 percent.</p>
-      <p class="ask soft" id="burdennote">For overtime we will assume a burden rate of 10 percent, which is payroll taxes and perhaps your 401k plan.</p>
+      <p class="ask" id="burdenq">What is your estimated all-in burden rate on straight-time wages? That is everything you pay on top of the wage itself: vacations, holidays, benefits and payroll taxes. For most companies it is somewhere between 50 and 75 percent.</p>
+      <p class="ask soft" id="burdennote">For overtime we will assume a burden rate of 14 percent, which is payroll taxes, your 401k plan and workers' comp.</p>
       <div class="calc">
-        <label>Your straight-time burden rate (%)<input id="c_load" type="number" inputmode="decimal" min="0" max="150" step="1" value="50"></label>
-        <label>Overtime burden rate (%, assumed 10)<input id="c_bur" type="number" inputmode="decimal" min="0" max="30" step="0.5" value="10"></label>
+        <label>Your straight-time burden rate (%)<input id="c_load" type="number" inputmode="decimal" min="0" max="150" step="1" value="65"></label>
+        <label><span id="burlabel">Overtime burden rate (%, assumed 14)</span><input id="c_bur" type="number" inputmode="decimal" min="0" max="30" step="0.5" value="14"></label>
         <label>Hourly wage ($, optional)<input id="c_wage" type="number" inputmode="decimal" min="1" max="500" step="0.25" value=""></label>
         <label>Positions to cover on a shift (optional)<input id="c_pos" type="number" inputmode="numeric" min="1" max="100000" step="1" value=""></label>
         <label>Absenteeism (%, optional)<input id="c_abs" type="number" inputmode="decimal" min="0" max="60" step="0.1" value=""></label>
       </div>
+      <details id="closer" hidden>
+        <summary>Not sure of your burden rate? Build a closer estimate</summary>
+        <p class="ask soft">Fill in what you know. Anything you leave blank is filled in with what we typically see.</p>
+        <div class="calc" id="closerfields"></div>
+        <div class="calc">
+          <label>Schedule<select id="c_sched"><option value="5-8">5 days a week, 8-hour shifts</option><option value="7-8">7 days a week, 8-hour shifts</option><option value="7-12">7 days a week, 12-hour shifts</option></select></label>
+        </div>
+        <button class="quiet" id="moredetail" type="button">More detail</button>
+        <div class="calc" id="morefields" hidden></div>
+      </details>
       <div class="result" id="calcout" aria-live="polite"></div>
-      <div class="fine">Adverse cost is avoidable cost: what you pay above the lowest cost of covering the work. One person short, you cover with overtime, and the adverse cost is only the difference between the overtime hour and the straight-time hour. One person too many, you pay full wages and benefits for an hour you did not need, when the right cost was zero. Assuming a 10% burden on overtime pay at time and a half, and a 50% burden on straight time, the adverse cost of overstaffing is 10 times the adverse cost of understaffing. Enter your own figures above.</div>
+      <div class="fine">Adverse cost is avoidable cost: what you pay above the lowest cost of covering the work. One person short, you cover with overtime, and the adverse cost is only the difference between the overtime hour and the straight-time hour. One person too many, you pay full wages and benefits for an hour you did not need, when the right cost was zero. <span id="statement">Assuming a 14% burden on overtime pay at time and a half, and a 65% burden on straight time, an overtime hour costs 3.6% more than a straight-time hour, and the adverse cost of overstaffing is 27.5 times the adverse cost of understaffing.</span> Enter your own figures above.</div>
     </details>
   </section>
 
@@ -302,6 +338,7 @@ summary{cursor:pointer;font-weight:600}
     if (data && Array.isArray(data.topics) && data.topics.length) { topics = data.topics; }
     if (data && typeof data.burden_question === 'string' && data.burden_question) { $('burdenq').textContent = data.burden_question; }
     if (data && typeof data.overtime_burden_note === 'string' && data.overtime_burden_note) { $('burdennote').textContent = data.overtime_burden_note; }
+    if (data && data.cost_questions && Array.isArray(data.cost_questions.questions) && !COST) { COST = data.cost_questions; applyAssumptions(); buildCloser(); runCalc(); }
     $('opname').textContent = guides.operations.name; $('oprole').textContent = guides.operations.role;
     $('wfname').textContent = guides.workforce.name; $('wfrole').textContent = guides.workforce.role;
     var chips = $('chips'); chips.textContent = '';
@@ -510,47 +547,169 @@ summary{cursor:pointer;font-weight:600}
   function num(id) { var v = parseFloat($(id).value); return isFinite(v) ? v : null; }
   function line(parent, text, cls) { var p = document.createElement('p'); if (cls) { p.className = cls; } p.textContent = text; parent.appendChild(p); }
 
-  // wage may be null: the comparison does not depend on it, so the answer is
-  // then worked per dollar of wage and shown as a percent of the wage.
-  function costCheck(wage, load, positions, absent, burden) {
-    if (burden === null || burden === undefined) { burden = 10; }
-    var hasWage = wage !== null && wage !== undefined, base = hasWage ? wage : 1;
-    var straight = base * (1 + load / 100), overtime = base * 1.5 * (1 + burden / 100), shortCost = overtime - straight;
-    var out = { hasWage: hasWage, straight: straight, overtime: overtime, shortCost: shortCost, percent: 100 * shortCost / straight,
-                times: shortCost > 1e-9 * base ? straight / shortCost : null };
+  // The cost questions and the assumed figures, written in by the server (see the notes at the top).
+  var COST = /*COST_QUESTIONS*/null;
+  var assumedOvertimeBurden = 14, assumedStraightBurden = 65;
+
+  // Put the server's wording and starting figures on the page.
+  function applyAssumptions() {
+    if (!COST) { return; }
+    if (typeof COST.burden_question === 'string' && COST.burden_question) { $('burdenq').textContent = COST.burden_question; }
+    if (typeof COST.overtime_burden_note === 'string' && COST.overtime_burden_note) { $('burdennote').textContent = COST.overtime_burden_note; }
+    if (typeof COST.standard_statement === 'string' && COST.standard_statement) { $('statement').textContent = COST.standard_statement; }
+    if (typeof COST.default_overtime_burden === 'number') {
+      assumedOvertimeBurden = COST.default_overtime_burden;
+      $('c_bur').value = String(assumedOvertimeBurden);
+      $('burlabel').textContent = 'Overtime burden rate (%, assumed ' + assumedOvertimeBurden + ')';
+    }
+    if (typeof COST.default_straight_time_burden === 'number') {
+      assumedStraightBurden = COST.default_straight_time_burden;
+      $('c_load').value = String(assumedStraightBurden);
+    }
+  }
+
+  function finish(out, hasWage, base, straightX, overtimeX, positions, absent, shiftHours) {
+    var straight = base * straightX, overtime = base * overtimeX, shortCost = overtime - straight;
+    out.hasWage = hasWage; out.straight = straight; out.overtime = overtime; out.shortCost = shortCost;
+    out.percent = 100 * shortCost / straight;
+    out.times = shortCost > 1e-9 * base ? straight / shortCost : null;
     if (positions !== null && absent !== null) {
       var rate = absent / 100, buffered = Math.round(positions / (1 - rate)), extra = Math.max(buffered - Math.round(positions), 0);
       out.staffing = { buffered: buffered, extra: extra, lean: Math.round(positions), absentPeople: positions * rate,
-                       idle: hasWage ? extra * 8 * straight : null,
-                       cover: hasWage ? positions * rate * 8 * Math.max(shortCost, 0) : null };
+                       idle: hasWage ? extra * shiftHours * straight : null,
+                       cover: hasWage ? positions * rate * shiftHours * Math.max(shortCost, 0) : null };
     }
     return out;
   }
+
+  // The quick check: one burden rate. wage may be null: the comparison does
+  // not depend on it, so the answer is then shown as a percent of the wage.
+  function costCheck(wage, load, positions, absent, burden) {
+    if (burden === null || burden === undefined) { burden = assumedOvertimeBurden; }
+    var hasWage = wage !== null && wage !== undefined;
+    return finish({}, hasWage, hasWage ? wage : 1, 1 + load / 100, 1.5 * (1 + burden / 100), positions, absent, 8);
+  }
   window.__overtimeCostCheck = costCheck;      // used by the page checks
+
+  // The closer estimate: Jim's Cost of Time method. `given` holds only what
+  // the manager filled in; the rest comes from the typical values.
+  function costOfTime(given, positions, absent) {
+    var typical = {}, pct = {};
+    COST.questions.forEach(function (q) { typical[q.key] = q.typical; pct[q.key] = q.typical_percent_of_wages; });
+    function take(key) { return (given[key] !== undefined && given[key] !== null) ? given[key] : typical[key]; }
+    var wage = take('hourly_wage'), hasWage = wage !== null && wage !== undefined;
+    var days = given.days_per_week || 5, shift = given.shift_length || 8, seven = days === 7, twelve = seven && shift === 12;
+    var vacation = take('vacation_hours'), recognized = take('holidays_recognized'), workedHol = take('holidays_worked');
+    var premium = take('holiday_premium'), fmla = take('fmla_hours'), sick = take('paid_sick_personal_hours');
+    var unpaid = take('unpaid_absence_hours'), low = take('lack_of_work_hours'), retirement = take('retirement_percent');
+    var comp = take('workers_comp_percent'), bonus = take('bonus_annual_dollars'), differential = take('shift_differential_dollars');
+    var payHours = (given.average_pay_hours_per_week !== undefined && given.average_pay_hours_per_week !== null)
+      ? given.average_pay_hours_per_week : COST.average_pay_hours_per_week;
+    var scheduled = seven ? 2184 : 2080;
+    var holidayMissed = (recognized - workedHol) * (seven ? 6 : 8);
+    var hoursWorked = scheduled - vacation - holidayMissed - fmla - sick - unpaid - low;
+    var holidayPay = recognized * (twelve ? 10 : 8);
+    var holidayPremium = workedHol * (seven ? 6 : 8) * (premium - 1);
+    var builtIn = seven ? (payHours / 42 - 1) * hoursWorked : 0;
+    var diffHours = (hasWage && differential) ? (differential / wage) * (twelve ? 0.5 : 2 / 3) * hoursWorked : 0;
+    var hoursPaid = hoursWorked + vacation + holidayPay + holidayPremium + builtIn + diffHours + sick;
+    var ratio = hoursPaid / hoursWorked;
+    var causes = (scheduled - hoursWorked - holidayMissed - low) / scheduled;
+    var payroll = COST.payroll_taxes_percent, unemployment = COST.unemployment_insurance_percent;
+    var medical = (given.medical_annual_dollars !== undefined && given.medical_annual_dollars !== null && hasWage)
+      ? 100 * given.medical_annual_dollars / (wage * 2080) : pct.medical_annual_dollars;
+    var bonusRate = (hasWage && bonus) ? 100 * bonus / (wage * 2080) : 0;
+    var stBurden = unemployment + payroll + retirement + comp + medical + bonusRate, otBurden = payroll + retirement + comp;
+    if (seven) { var stOnly = unemployment + medical; stBurden = stOnly * (40 / 42) + (stBurden - stOnly); }
+    var straightX = ratio * (1 + stBurden / 100), overtimeX = 1.5 * (1 + otBurden / 100);
+    var out = { estimate: true, scheduled: scheduled, hoursWorked: hoursWorked, hoursPaid: hoursPaid, ratio: ratio,
+                stBurden: stBurden, otBurden: otBurden, allIn: 100 * (straightX - 1), causes: 100 * causes,
+                tooMuchOff: hoursWorked < scheduled * 0.4, holidayProblem: workedHol > recognized };
+    if (absent === null && positions !== null) { absent = Math.round(1000 * causes) / 10; }
+    return finish(out, hasWage, hasWage ? wage : 1, straightX, overtimeX, positions, absent, twelve ? 12 : 8);
+  }
+  window.__overtimeCostOfTime = function (given, positions, absent) {
+    return costOfTime(given, positions === undefined ? null : positions, absent === undefined ? null : absent);
+  };
+
+  // The closer-estimate boxes, drawn from the cost questions.
+  function buildCloser() {
+    if (!COST || !Array.isArray(COST.questions) || !COST.questions.length) { return; }
+    var core = $('closerfields'), more = $('morefields');
+    core.textContent = ''; more.textContent = '';
+    COST.questions.forEach(function (q) {
+      if (q.key === 'hourly_wage') { return; }           // the wage has its own box above
+      var label = document.createElement('label'), input = document.createElement('input');
+      label.textContent = String(q.label || q.key);
+      input.type = 'number'; input.inputMode = 'decimal'; input.id = 'q_' + q.key; input.step = 'any';
+      input.min = String(q.low); input.max = String(q.high);
+      if (q.hint) { input.placeholder = String(q.hint); }
+      input.addEventListener('input', runCalc);
+      label.appendChild(input);
+      (q.core ? core : more).appendChild(label);
+    });
+    $('closer').hidden = false;
+  }
+
+  // What the manager filled in, or a message when a figure is out of range.
+  function closerGiven() {
+    var given = {}, problem = null, any = false;
+    COST.questions.forEach(function (q) {
+      if (q.key === 'hourly_wage') { return; }
+      var box = $('q_' + q.key); if (!box || box.value === '') { return; }
+      var v = parseFloat(box.value);
+      if (!isFinite(v) || v < q.low || v > q.high) { problem = problem || (String(q.label) + ': enter a figure between ' + q.low + ' and ' + q.high + ', or leave it blank.'); return; }
+      given[q.key] = v; any = true;
+    });
+    var sched = $('c_sched').value.split('-');
+    given.days_per_week = parseInt(sched[0], 10); given.shift_length = parseInt(sched[1], 10);
+    if (given.days_per_week !== 5) { any = true; }
+    return { given: given, problem: problem, any: any };
+  }
 
   function runCalc() {
     var out = $('calcout'); out.textContent = '';
     var wage = num('c_wage'), load = num('c_load'), positions = num('c_pos'), absent = num('c_abs'), burden = num('c_bur');
-    if (load === null || load < 0 || load > 150) {
-      line(out, 'Enter your straight-time burden rate, between 0 and 150. If you are not sure, 50 is a fair start.'); reportSize(); return;
-    }
     if (wage !== null && (wage < 1 || wage > 500)) {
       line(out, 'Enter a wage between $1 and $500, or leave it blank.'); reportSize(); return;
     }
-    if (burden === null || burden < 0 || burden > 30) {
-      line(out, 'Enter an overtime burden between 0 and 30.'); reportSize(); return;
-    }
     if (positions !== null && (positions < 1 || positions > 100000)) { positions = null; }
     if (absent !== null && (absent < 0 || absent > 60)) { absent = null; }
-    var r = costCheck(wage, load, positions, absent, burden);
+    var r, closer = (COST && $('closer').open) ? closerGiven() : null;
+    // While the closer estimate is in use, the two burden boxes above are worked out, not typed.
+    $('c_load').disabled = $('c_bur').disabled = !!(closer && closer.any);
+    if (closer && closer.problem) { line(out, closer.problem); reportSize(); return; }
+    if (closer && closer.any) {
+      if (wage !== null) { closer.given.hourly_wage = wage; }
+      if (wage === null && (closer.given.medical_annual_dollars !== undefined || closer.given.bonus_annual_dollars || closer.given.shift_differential_dollars)) {
+        line(out, 'A dollar figure for medical, bonus or shift differential needs the hourly wage as well.'); reportSize(); return;
+      }
+      r = costOfTime(closer.given, positions, absent);
+      if (r.holidayProblem) { line(out, 'The operation cannot run on more holidays than you recognize.'); reportSize(); return; }
+      if (r.tooMuchOff) { line(out, 'The time off adds up to more than 60% of the scheduled hours. Check the hours.'); reportSize(); return; }
+    } else {
+      if (load === null || load < 0 || load > 150) {
+        line(out, 'Enter your straight-time burden rate, between 0 and 150. If you are not sure, ' + assumedStraightBurden + ' is a fair start.'); reportSize(); return;
+      }
+      if (burden === null || burden < 0 || burden > 30) {
+        line(out, 'Enter an overtime burden between 0 and 30.'); reportSize(); return;
+      }
+      r = costCheck(wage, load, positions, absent, burden);
+    }
     function amount(n) { return r.hasWage ? money(n) : (100 * n).toFixed(1).replace(/\.0$/, '') + '% of the wage'; }
+    if (r.estimate) {
+      line(out, 'An estimate by our Cost of Time method, from what you entered.');
+      line(out, 'Of ' + r.scheduled.toLocaleString('en-US') + ' scheduled hours a year, about ' + Math.round(r.hoursWorked).toLocaleString('en-US') +
+                ' are worked. You pay for ' + r.ratio.toFixed(2) + ' hours for each hour worked.');
+      line(out, 'Taxes and benefits add ' + r.stBurden.toFixed(1) + '%. With the time off, your all-in straight-time burden is ' +
+                r.allIn.toFixed(1) + '%. Your overtime burden is ' + r.otBurden.toFixed(1) + '%.');
+    }
     line(out, 'A loaded straight-time hour costs ' + amount(r.straight) + '. An overtime hour costs ' + amount(r.overtime) + '.');
     if (r.times !== null) {
       line(out, 'An overtime hour costs ' + r.percent.toFixed(1) + '% more, not 50%.');
       line(out, 'Adverse cost of overstaffing: ' + r.times.toFixed(1) + ' times the adverse cost of understaffing.', 'big');
       line(out, 'One person short: ' + amount(r.shortCost) + ' an hour above the lowest cost. One person too many: ' + amount(r.straight) +
                 ' an hour, because the right cost was zero.');
-      line(out, 'Our rule of thumb across operations is 10 to 20 times. Either way, overstaffing is significantly more expensive.');
     } else {
       line(out, 'At these figures, an overtime hour costs no more than a straight-time hour, so being short carries no adverse cost.', 'big');
     }
@@ -563,7 +722,14 @@ summary{cursor:pointer;font-weight:600}
     reportSize();
   }
   ['c_wage', 'c_load', 'c_bur', 'c_pos', 'c_abs'].forEach(function (id) { $(id).addEventListener('input', runCalc); });
+  $('c_sched').addEventListener('change', runCalc);
   $('calcbox').addEventListener('toggle', reportSize);
+  $('closer').addEventListener('toggle', function () { runCalc(); reportSize(); });
+  $('moredetail').addEventListener('click', function () {
+    var more = $('morefields'); more.hidden = !more.hidden;
+    $('moredetail').textContent = more.hidden ? 'More detail' : 'Less detail';
+    reportSize();
+  });
 
   // -------------------------------------------------------------- preview
   // Sample answers for the preview page only. In a chat, the AI writes the
@@ -572,7 +738,7 @@ summary{cursor:pointer;font-weight:600}
   // published Overtime Management Guide.
   var samples = [
     { match: /cost/i,
-      operations: 'Time and a half sounds like fifty percent more, and it is not. An overtime hour does cost more than a straight-time hour. What matters is adverse cost, which is what you pay above the lowest cost of covering the work. One person short, that is only the gap between overtime and straight time. One person too many, it is the whole hour, because the right cost was zero. On a fifty percent straight-time burden and ten percent on overtime, overstaffing costs ten times as much.',
+      operations: 'Time and a half sounds like fifty percent more, and it is not. An overtime hour does cost more than a straight-time hour. What matters is adverse cost, which is what you pay above the lowest cost of covering the work. One person short, that is only the gap between overtime and straight time. One person too many, it is the whole hour, because the right cost was zero. On a sixty-five percent straight-time burden and fourteen percent on overtime, overstaffing costs about twenty-seven times as much.',
       workforce: 'The cost on paper is small, and the cost to people depends on who works it. About one in five want all the overtime they can get. One in five want none. Force it on the wrong group and you pay in turnover, which never shows on the overtime report.',
       your_call: 'Do you know your real burden rates, and who on your crews actually wants the hours?',
       sources: [{ title: 'Overtime Management: How Much Does Overtime Really Cost?', url: 'https://shift-work.com/resources/overtime-management-guide/' }] },
@@ -598,6 +764,8 @@ summary{cursor:pointer;font-weight:600}
   // ----------------------------------------------------------------- go
   showSound();
   showStart(null);
+  applyAssumptions();
+  buildCloser();
   runCalc();
   if (inHost) { connect(); } else { $('preview').hidden = false; }
 })();

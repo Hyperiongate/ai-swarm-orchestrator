@@ -2,7 +2,7 @@
 The Overtime Connector - Flask routes
 File: routes/overtime.py
 Created: December 27, 2026
-Last Updated: December 27, 2026 - Initial implementation
+Last Updated: December 27, 2026 - the preview is served with the cost questions written in
 
 PURPOSE:
     The web side of the Overtime Connector: the one address a plant manager's
@@ -36,6 +36,10 @@ WHAT IS KEPT:
     address for ten minutes to slow down guessing, and forgotten on restart.
 
 CHANGELOG:
+- December 27, 2026 (later the same day): /overtime/preview now serves the
+  panel through overtime_connector.panel_html(), which writes the cost
+  questions (data/overtime_cost_questions.json) into the page, the same way
+  the connector serves it to an AI app. Nothing else changed.
 - December 27, 2026: INITIAL IMPLEMENTATION
   * New blueprint overtime_bp. Registered in app.py (see app.py changelog).
     No existing route touched. Rule 1 (do no harm) preserved.
@@ -46,17 +50,15 @@ AUTHOR: Jim @ Shiftwork Solutions LLC (managed by Claude)
 import hmac
 import json
 import logging
-import os
 import threading
 import time
 
-from flask import Blueprint, Response, jsonify, request, send_from_directory
+from flask import Blueprint, Response, jsonify, request
 
 logger = logging.getLogger(__name__)
 
 overtime_bp = Blueprint('overtime', __name__)
 
-_TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'templates')
 _MAX_BODY_BYTES = 64 * 1024
 
 # Wrong keys, per caller address, kept in this worker's memory only.
@@ -171,7 +173,12 @@ def overtime_health():
 @overtime_bp.route('/overtime/preview', methods=['GET'])
 def overtime_preview():
     """The panel on its built-in sample answers. Holds nothing from the knowledge base."""
-    response = send_from_directory(_TEMPLATES_DIR, 'overtime_panel.html')
+    try:
+        page = _engine().panel_html()
+    except Exception as exc:
+        logger.error('[Overtime] the preview could not be built: %s', type(exc).__name__)
+        return Response('The preview is not available right now.', status=503, mimetype='text/plain')
+    response = Response(page, mimetype='text/html')
     response.headers['Cache-Control'] = 'no-store'
     return response
 

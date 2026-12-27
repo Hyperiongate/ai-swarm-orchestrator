@@ -1,10 +1,16 @@
 # The Overtime Connector (inside the AI Swarm Orchestrator)
 
-Updated later on 27 December 2026 with Jim's five rulings (a 10% overtime
+Updated again on 27 December 2026, about 11:25: the assumed burdens now
+follow Jim's workbooks (most companies 50 to 75% all-in; 65% when a manager
+gives none; 14% on overtime), and he is content for all of it to be in this
+public repo. See "Jim's rulings", item 7.
+
+Updated later on 27 December 2026 with Jim's six rulings (a 10% overtime
 burden; a 50% straight-time burden when the manager has no figure;
 overstaffing costs 10 to 20 times as much as understaffing; the comparison is
-of adverse cost; and the adviser asks the manager for his own burden rate).
-See "Jim's rulings" below.
+of adverse cost; the adviser asks the manager for his own burden rate; and
+the closer estimate by the Cost of Time method, with blanks filled in). See
+"Jim's rulings" below.
 
 Added 27 December 2026, from Jim's voice design that morning: a plant manager
 connects Jim's app to his own AI, and everything happens in his own chat. He
@@ -105,12 +111,12 @@ consultation."**
 
 Tested 27 December 2026, all passing:
 
-- **27 server tests** (`tests/overtime/test_overtime_server.py`): the key in
+- **32 server tests** (`tests/overtime/test_overtime_server.py`): the key in
   all three forms, locked with no key, a short key, the guessing limit, the
   whole connector conversation, every tool, bad input, the public layer alone,
   that nothing a manager says reaches the log, and the two cost examples
   below.
-- **98 browser checks** (`tests/overtime/page_checks.py`) in a real Chromium:
+- **140 browser checks** (`tests/overtime/page_checks.py`) in a real Chromium:
   the preview at desktop and phone width, the cost check, the voice order and
   two voices, sound off, the microphone, a blocked microphone, and the panel
   inside a stand-in AI app speaking the real message format, including that
@@ -125,9 +131,13 @@ Tested 27 December 2026, all passing:
   published figures exactly: $15 an hour at 40% loading gives $21.00 against
   $22.50 (7.1%); and Lesson #16's $40 against $42 with 77 positions at 8.6%
   absenteeism gives 84 people, 7 idle and $2,240.
-- With the defaults (50% straight-time burden, 10% overtime burden) it
-  reproduces Jim's own check of 27 December: at $21 an hour, $31.50 against
-  $34.65, a difference of $3.15, which is 10% more and one tenth.
+- The closer estimate reproduces the one worked case saved by Jim's own Cost
+  of Time Calculator to the cent: a $23.58 wage gives 1,790 hours worked,
+  2,009 paid, a $35.77 scheduled hour and a $41.19 overtime hour. The panel's
+  arithmetic is compared with the server's on seven cases and agrees.
+- Given 50% and 10%, it reproduces Jim's own check of 27 December: at $21 an
+  hour, $31.50 against $34.65, a difference of $3.15, which is 10% more and
+  ten times. With nothing given it now uses 65% and 14%: 3.6% more, 27.5 times.
 
 **Not tested, because it cannot be from here:**
 
@@ -179,8 +189,89 @@ Tested 27 December 2026, all passing:
    with one it is in dollars. If he does not know his burden rate, 50% is
    used and the answer says it is an assumption. The panel's calculator opens
    with the same question.
+6. **His own numbers, and a closer estimate.** "He comes up with his own
+   numbers. That's fine": the 10 to 20 times line is no longer set against a
+   manager's own figure. And the more he tells us, the closer the estimate:
+   if he gives his wage, vacation, holidays, medical or 401k, the cost check
+   works out the cost of a straight-time hour and an overtime hour by the
+   Cost of Time method (a port of Jim's Cost of Time Calculator v3.3.2).
+   Whatever he leaves out is filled in with a typical value, without a point
+   being made of it. The result is called an estimate, and the adviser can say
+   what was filled in if he asks where a number came from.
+7. **The assumed burdens follow the workbooks** (about 11:23, after seeing
+   what the Cost of Time workbooks show). The burden question now says "For
+   most companies it is somewhere between 50 and 75 percent", the all-in
+   figure with vacations and holidays counted. The assumed overtime burden is
+   14%: "payroll taxes, your 401k plan and workers' comp". When a manager
+   gives no burden rate, 65% is used (the middle of that range) and the answer
+   says it is an assumption. The standard statement is now worked out from
+   those two figures, so it cannot disagree with them: "Assuming a 14% burden
+   on overtime pay at time and a half, and a 65% burden on straight time, an
+   overtime hour costs 3.6% more than a straight-time hour, and the adverse
+   cost of overstaffing is 27.5 times the adverse cost of understaffing."
+   Items 2 and 3 above are kept as the record of the earlier figures (10% and
+   50%).
+8. **The repo.** Jim is all right with everything being pushed to this public
+   repo, the Cost of Time method and typical values included. The unpublished
+   Lessons Learned entries are still kept out of it and reach the server as a
+   Secret File.
+
+## The cost questions (the template to correct)
+
+`data/overtime_cost_questions.json` holds the 14 questions, the order to ask
+them, their wording, and the typical value used for a blank. The connector's
+tool, the adviser's script and the panel's boxes are all built from it, so a
+number changed there changes everywhere.
+
+| Asked first | Typical value for a blank | Where the typical value comes from |
+| --- | --- | --- |
+| Hourly wage | none (answer is a percent of the wage) | |
+| Vacation, hours a year | 120 | Jim's workbooks: median 122 (39 workbooks) |
+| Paid holidays a year | 10 | Jim's calculator's default |
+| Medical and benefits per employee | 30% of wages | Jim's workbooks: median 30% (12 workbooks) |
+| 401k or pension | 3% of wages | Jim's workbooks: median 3.0% (14 workbooks) |
+
+Nine more are under "More detail" (workers' comp 3%, paid sick time 48
+hours, unpaid absence 40 hours, FMLA 40 hours, holidays worked, holiday pay
+rate, shift differential, bonus, lack-of-work time), plus the schedule (5-day,
+or 7-day with 8 or 12 hour shifts). Payroll taxes are fixed at 7.65% and
+unemployment insurance at 1%, as in the calculator.
+
+The medians were read from Jim's Cost of Time folder on 27 December 2026 (64
+workbooks in 32 client folders). No client is named in the file and no client
+figure is stored: only the medians. Three of the typical values (paid sick
+time, unpaid absence, holidays worked) were chosen by Claude so that the
+typical case lands on the workbooks' medians for percent of hours worked (84%)
+and hours paid per hour worked (1.15). **Jim should correct them.**
+
+With every blank filled in, the typical case comes out at an all-in
+straight-time burden of 65%, an overtime burden of 13.7%, overtime 3% dearer
+than straight time, and an adverse cost of overstaffing about 31 times that of
+understaffing.
 
 ## Things for Jim to decide
+
+000. **The 10 to 20 times rule of thumb now sits below the standard case.**
+   At the new assumed figures (65% and 14%) the standard case is 27.5 times.
+   With a 14% overtime burden, "10 to 20 times" corresponds to all-in
+   straight-time burdens of about 55% to 63%. The advisers are still told the
+   range is 10 to 20 (that is what the knowledge base entries say), and the
+   line is still added when the 65% was assumed, so a manager who gives no
+   figure hears both 27.5 and "10 to 20". Decide what the rule of thumb should
+   say now.
+00. **What your own workbooks say about the two assumed rates** (decided 27
+   December: see ruling 7).
+   - Taxes and benefits alone: median 42% of wages (middle half 33% to 47%).
+     That fits "between 40 and 65 percent".
+   - With vacations and holidays counted in, which is how the adviser's
+     question describes it: median 65% (middle half 51% to 75%). So "all-in,
+     including vacations and holidays" runs higher than 40 to 65.
+   - Overtime burden: median 14% (middle half 10.5% to 18.5%), against the
+     assumed 10%.
+   - Overtime against straight time, in the 34 workbooks that show both:
+     median about 5% dearer, and cheaper than straight time in eight.
+   The question's wording and the 10% are as you ruled them. Say if either
+   should change.
 
 0. **What the answer looks like across "40 to 65 percent".** With the
    overtime burden at 10%, an overtime hour is always 165% of the wage, so the
@@ -196,11 +287,8 @@ Tested 27 December 2026, all passing:
    | 60% | 32 |
    | 65% | overtime costs the same as straight time, so being short has no adverse cost |
 
-   The 10 to 20 times rule of thumb covers burden rates of 50% to 57%. A
-   manager at 40% will be shown 5.6 next to that rule of thumb, and one at 65%
-   will be told overtime is no dearer than straight time. Both follow from the
-   arithmetic. Decide whether the rule of thumb line should still be shown
-   when his own figure falls outside it.
+   The 10 to 20 times rule of thumb covers burden rates of 50% to 57%.
+   Decided 27 December: the manager's own number is shown on its own.
 
 1. **The published guide uses different assumptions.** Its worked example
    ($15 an hour, 40% loading, no overtime burden: $21.00 against $22.50,
@@ -243,6 +331,7 @@ The server picks up a changed file without a restart.
 | `routes/overtime.py` | The connector address, the key, the health check, the preview page |
 | `templates/overtime_panel.html` | The panel: both advisers, voice, microphone, cost check |
 | `data/overtime_kb_public.json` | The public layer |
+| `data/overtime_cost_questions.json` | The cost questions and the typical values for blanks |
 | `tools/overtime/build_overtime_kb.py` | Builds both layers. Not used by the running app |
 | `tests/overtime/` | The dry-run tests. Not used by the running app |
 | `app.py` | One change: the blueprint registration |

@@ -2,7 +2,7 @@
 The Overtime Connector - server tests
 File: tests/overtime/test_overtime_server.py
 Created: December 27, 2026
-Last Updated: December 27, 2026 - the adviser asks for the manager's own burden rate (Jim's ruling)
+Last Updated: December 27, 2026 - assumed burdens are 65% and 14% (Jim's rulings after seeing his workbooks)
 
 PURPOSE:
     Dry-run tests for routes/overtime.py and overtime_connector.py. They start
@@ -220,48 +220,57 @@ def test_works_on_the_public_layer_alone(client, monkeypatch, tmp_path):
     assert call(client, 'overtime_search', {'query': 'zebra'})['structuredContent']['entries'] == []
 
 
-def test_cost_check_uses_jims_standard_assumptions_by_default(client):
-    # Jim, December 27, 2026: a 10% burden on overtime at time and a half, a 50%
-    # burden on straight time. His own check: 1.5 x 21 = 31.50 against
-    # 1.5 x 1.1 x 21 = 34.65, a difference of 3.15: 10% more, and one tenth.
+def test_cost_check_uses_the_assumed_burdens_by_default(client):
+    # Jim, December 27, 2026, about 11:23, after seeing his workbooks: assume 14% on overtime,
+    # and say most companies are 50 to 75% all-in. With nothing given, 65% is used.
     answer = call(client, 'overtime_cost_check', {'hourly_wage': 21})
     result = answer['structuredContent']
-    assert result['inputs']['overtime_burden_percent'] == 10.0 and result['inputs']['straight_time_burden_percent'] == 50.0
-    assert result['loaded_straight_time_hour'] == 31.5 and result['overtime_hour'] == 34.65
-    assert result['overtime_premium_per_hour'] == 3.15 and result['overtime_premium_percent'] == 10.0
-    assert result['overstaffing_costs_this_many_times_more'] == 10.0
+    assert result['inputs']['overtime_burden_percent'] == 14.0 and result['inputs']['straight_time_burden_percent'] == 65.0
+    assert result['loaded_straight_time_hour'] == 34.65 and result['overtime_hour'] == 35.91
+    assert result['overtime_premium_per_hour'] == 1.26 and result['overtime_premium_percent'] == 3.6
+    assert result['overstaffing_costs_this_many_times_more'] == 27.5
     text = answer['content'][0]['text']
-    assert '10 to 20 times' in text and 'overtime burden of 10%' in text and 'burden of 50%' in text
-    assert ('Assuming a 10% burden on overtime pay at time and a half, and a 50% burden on straight time, '
-            'the adverse cost of overstaffing is 10 times the adverse cost of understaffing.') in text
+    assert '10 to 20 times' in text and 'overtime burden of 14%' in text and 'burden of 65%' in text
+    assert engine.ASSUMPTION == (
+        'Assuming a 14% burden on overtime pay at time and a half, and a 65% burden on straight time, an overtime hour '
+        'costs 3.6% more than a straight-time hour, and the adverse cost of overstaffing is 27.5 times the adverse cost '
+        'of understaffing.')
+    assert engine.ASSUMPTION in text
     # Jim, 10:30: stress WHICH cost. Adverse cost is avoidable cost, measured from the lowest cost.
     assert 'Adverse cost is avoidable cost' in text and 'when the right cost was zero' in text
     assert 'An overtime hour does cost more than a straight-time hour' in text
-    assert 'Adverse cost of being one person short: $3.15' in text
-    assert 'Adverse cost of having one person too many: $31.50' in text
-    assert 'the adverse cost of overstaffing is 10.0 times the adverse cost of understaffing' in text
-    # his first check, at the 40% loading of the published example: 29.40 against 34.65, a difference of 5.25
-    at_40 = call(client, 'overtime_cost_check', {'hourly_wage': 21, 'straight_time_burden_percent': 40})['structuredContent']
+    assert 'Adverse cost of being one person short: $1.26' in text
+    assert 'Adverse cost of having one person too many: $34.65' in text
+    assert 'the adverse cost of overstaffing is 27.5 times the adverse cost of understaffing' in text
+    assert call(client, 'overtime_cost_check', {'hourly_wage': 15, 'overtime_burden_percent': 45})['isError'] is True
+
+
+def test_cost_check_reproduces_jims_own_checks(client):
+    # Jim worked these himself on December 27, at a 10% overtime burden and a $21 wage:
+    # 1.5 x 21 = 31.50 against 1.5 x 1.1 x 21 = 34.65, a difference of 3.15 (10% more, ten times);
+    # 1.4 x 21 = 29.40 against 34.65, a difference of 5.25.
+    ten = {'hourly_wage': 21, 'overtime_burden_percent': 10}
+    at_50 = call(client, 'overtime_cost_check', dict(ten, straight_time_burden_percent=50))['structuredContent']
+    assert at_50['loaded_straight_time_hour'] == 31.5 and at_50['overtime_hour'] == 34.65
+    assert at_50['overtime_premium_per_hour'] == 3.15 and at_50['overtime_premium_percent'] == 10.0
+    assert at_50['overstaffing_costs_this_many_times_more'] == 10.0
+    at_40 = call(client, 'overtime_cost_check', dict(ten, straight_time_burden_percent=40))['structuredContent']
     assert at_40['loaded_straight_time_hour'] == 29.4 and at_40['overtime_premium_per_hour'] == 5.25
     assert at_40['overtime_premium_percent'] == 17.9 and at_40['overstaffing_costs_this_many_times_more'] == 5.6
-    assert call(client, 'overtime_cost_check', {'hourly_wage': 15, 'overtime_burden_percent': 45})['isError'] is True
-    # with the same burden, his rules of thumb hold at a benefit loading of 50% to 57%
-    at_50 = call(client, 'overtime_cost_check', {'hourly_wage': 20, 'straight_time_burden_percent': 50})['structuredContent']
-    assert at_50['overstaffing_costs_this_many_times_more'] == 10.0 and at_50['overtime_premium_percent'] == 10.0
-    at_57 = call(client, 'overtime_cost_check', {'hourly_wage': 20, 'straight_time_burden_percent': 57})['structuredContent']
+    at_57 = call(client, 'overtime_cost_check', dict(ten, straight_time_burden_percent=57))['structuredContent']
     assert 19 < at_57['overstaffing_costs_this_many_times_more'] < 20.5 and 4.9 < at_57['overtime_premium_percent'] < 5.3
 
 
 def test_start_asks_for_the_managers_burden_rate(client):
-    # Jim, December 27, 2026, about 10:40: ask him his all-in burden rate, remind him what is in it,
-    # say most companies are 40 to 65%, say overtime is assumed at 10%, then work it out.
+    # Jim, December 27, 2026: ask him his all-in burden rate, remind him what is in it, say most
+    # companies are 50 to 75% (ruled 11:23), say overtime is assumed at 14% (ruled 11:23), then work it out.
     result = call(client, 'overtime_start')
     text = result['content'][0]['text']
     assert engine.BURDEN_QUESTION in text and engine.OVERTIME_BURDEN_NOTE in text
     assert 'all-in burden rate on straight-time wages' in text
-    assert 'vacations, holidays, benefits and payroll taxes' in text and 'between 40 and 65 percent' in text
-    assert 'burden rate of 10 percent, which is payroll taxes and perhaps your 401k plan' in text
-    assert 'straight_time_burden_percent' in text and 'use 50 percent and say that it is an assumption' in text
+    assert 'vacations, holidays, benefits and payroll taxes' in text and 'between 50 and 75 percent' in text
+    assert "burden rate of 14 percent, which is payroll taxes, your 401k plan and workers' comp" in text
+    assert 'straight_time_burden_percent' in text and 'use 65 percent and say that it is an assumption' in text
     assert result['structuredContent']['burden_question'] == engine.BURDEN_QUESTION
     assert result['structuredContent']['overtime_burden_note'] == engine.OVERTIME_BURDEN_NOTE
 
@@ -270,26 +279,26 @@ def test_cost_check_needs_only_the_burden_rate(client):
     answer = call(client, 'overtime_cost_check', {'straight_time_burden_percent': 45})
     result, text = answer['structuredContent'], answer['content'][0]['text']
     assert answer['isError'] is False and result['straight_time_burden_was_assumed'] is False
-    assert result['loaded_straight_time_hour_percent_of_wage'] == 145.0 and result['overtime_hour_percent_of_wage'] == 165.0
-    assert result['adverse_cost_one_person_short_percent_of_wage'] == 20.0
+    assert result['loaded_straight_time_hour_percent_of_wage'] == 145.0 and result['overtime_hour_percent_of_wage'] == 171.0
+    assert result['adverse_cost_one_person_short_percent_of_wage'] == 26.0
     assert result['adverse_cost_one_person_over_percent_of_wage'] == 145.0
-    assert result['overstaffing_costs_this_many_times_more'] in (7.2, 7.3)        # 145 / 20 = 7.25
+    assert result['overstaffing_costs_this_many_times_more'] == 5.6               # 145 / 26
     assert 'loaded_straight_time_hour' not in result and '$' not in text.split('Method')[0]
-    assert 'Adverse cost of being one person short: 20% of the hourly wage' in text
+    assert 'Adverse cost of being one person short: 26% of the hourly wage' in text
     assert 'Give an hourly wage to see these in dollars.' in text
     assert 'is an assumption' not in text
 
-    # with nothing at all: 50% is used, and the answer says it is an assumption and gives the question to ask
+    # with nothing at all: 65% is used, and the answer says it is an assumption and gives the question to ask
     nothing = call(client, 'overtime_cost_check', {})
     assert nothing['isError'] is False and nothing['structuredContent']['straight_time_burden_was_assumed'] is True
-    assert nothing['structuredContent']['overstaffing_costs_this_many_times_more'] == 10.0
+    assert nothing['structuredContent']['overstaffing_costs_this_many_times_more'] == 27.5
     opening = nothing['content'][0]['text'].split('\n')[0]
-    assert opening.startswith('The 50% straight-time burden used here is an assumption') and engine.BURDEN_QUESTION in opening
+    assert opening.startswith('The 65% straight-time burden used here is an assumption') and engine.BURDEN_QUESTION in opening
 
-    # the two ends of "most companies are between 40 and 65%"
-    low = call(client, 'overtime_cost_check', {'straight_time_burden_percent': 40})['structuredContent']
-    assert low['overstaffing_costs_this_many_times_more'] == 5.6
-    high = call(client, 'overtime_cost_check', {'straight_time_burden_percent': 65})
+    # the two ends of "most companies are between 50 and 75 percent"
+    low = call(client, 'overtime_cost_check', {'straight_time_burden_percent': 50})['structuredContent']
+    assert low['overstaffing_costs_this_many_times_more'] == 7.1                  # 150 / 21
+    high = call(client, 'overtime_cost_check', {'straight_time_burden_percent': 75})
     assert 'overstaffing_costs_this_many_times_more' not in high['structuredContent']
     assert 'no adverse cost' in high['content'][0]['text']
 
@@ -301,10 +310,121 @@ def test_cost_check_needs_only_the_burden_rate(client):
     assert '7 have nothing to do.' in staffed['content'][0]['text']
 
 
+# Jim's own Cost of Time Calculator (v3.3.2) saved this case in its autosave file:
+# wage $23.58 -> 1,790 hours worked, 2,009 paid, ratio 1.1223, burden 35.16%, overtime
+# burden 16.45%, cost of scheduled time $35.77, marginal overtime $41.19.
+JIMS_CASE = {'hourly_wage': 23.58, 'retirement_percent': 5.5, 'workers_comp_percent': 3.3,
+             'medical_annual_dollars': 8685.69, 'vacation_hours': 139, 'fmla_hours': 40,
+             'unpaid_absence_hours': 0, 'paid_sick_personal_hours': 0, 'holidays_recognized': 10,
+             'holidays_worked': 0, 'lack_of_work_hours': 31}
+
+
+def test_closer_estimate_matches_jims_own_calculator(client):
+    answer = call(client, 'overtime_cost_check', JIMS_CASE)
+    result, text = answer['structuredContent'], answer['content'][0]['text']
+    assert answer['isError'] is False and result['estimate'] is True
+    workings = result['workings']
+    assert workings['hours_worked'] == 1790.0 and workings['hours_paid'] == 2009.0
+    assert workings['ratio_paid_to_worked'] == 1.1223
+    assert workings['taxes_and_benefits_burden_percent'] == 35.16 and workings['overtime_burden_percent'] == 16.45
+    assert workings['absence_that_causes_overtime_percent'] == 8.6
+    assert result['loaded_straight_time_hour'] == 35.77 and result['overtime_hour'] == 41.19
+    assert result['adverse_cost_per_hour_one_person_short'] == 5.42
+    assert result['overstaffing_costs_this_many_times_more'] == 6.6
+    assert 'This is an estimate by the Shiftwork Solutions Cost of Time method' in text
+    assert '10 to 20 times' not in text                    # his own figures stand on their own
+
+
+def test_closer_estimate_fills_the_blanks_quietly(client):
+    answer = call(client, 'overtime_cost_check', {'hourly_wage': 22, 'vacation_hours': 100})
+    result, text = answer['structuredContent'], answer['content'][0]['text']
+    filled = result['filled_in_with_typical_values']
+    assert 'vacation_hours' not in filled and 'hourly_wage' not in filled
+    for key in ('holidays_recognized', 'retirement_percent', 'workers_comp_percent', 'medical_annual_dollars',
+                'paid_sick_personal_hours', 'unpaid_absence_hours', 'fmla_hours', 'days_per_week'):
+        assert key in filled, key
+    assert result['loaded_straight_time_hour'] == 35.92 and result['overtime_hour'] == 37.5
+    assert result['overstaffing_costs_this_many_times_more'] == 22.6
+    assert 'Filled in with typical values because the manager did not give them' in text
+    assert 'paid holidays 10 days a year' in text and 'medical and benefits at 30% of wages' in text
+    assert 'Do not recite these. Call the result an estimate' in text
+    assert '10 to 20 times' not in text
+
+    # nothing but one detail and no wage: the answer is a percent of the wage, and still an estimate
+    no_wage = call(client, 'overtime_cost_check', {'vacation_hours': 120})['structuredContent']
+    assert no_wage['estimate'] is True and 'loaded_straight_time_hour' not in no_wage
+    assert no_wage['workings']['percent_of_scheduled_hours_worked'] == 84.2          # the workbooks' median is 84%
+    assert no_wage['workings']['ratio_paid_to_worked'] == 1.1416                      # the workbooks' median is 1.15
+    assert no_wage['workings']['all_in_straight_time_burden_percent'] == 65.1         # the workbooks' median is 65%
+    assert no_wage['loaded_straight_time_hour_percent_of_wage'] == 165.1
+
+    # the 10 to 20 times line: only when the burden was assumed, never against his own figure
+    assumed = call(client, 'overtime_cost_check', {})['content'][0]['text']
+    own = call(client, 'overtime_cost_check', {'straight_time_burden_percent': 40})['content'][0]['text']
+    assert '10 to 20 times' in assumed and '10 to 20 times' not in own
+    assert 'the adverse cost of overstaffing is 4.5 times' in own                 # 140 / 31
+
+
+def test_closer_estimate_handles_schedules_staffing_and_bad_input(client):
+    twelves = call(client, 'overtime_cost_check', {'hourly_wage': 30, 'days_per_week': 7, 'shift_length': 12})
+    assert twelves['isError'] is False
+    assert twelves['structuredContent']['workings']['schedule'] == '7-day, 12-hour'
+    assert twelves['structuredContent']['workings']['scheduled_hours'] == 2184.0
+    assert 'average_pay_hours_per_week' in twelves['structuredContent']['filled_in_with_typical_values']
+
+    staffed = call(client, 'overtime_cost_check', dict(JIMS_CASE, positions_to_cover=77))['structuredContent']
+    assert staffed['staffing']['absenteeism_percent'] == 8.6           # worked out from his time off
+    assert staffed['staffing']['headcount_to_avoid_all_overtime'] == 84
+
+    for bad in ({'vacation_hours': 100, 'straight_time_burden_percent': 50},        # one or the other
+                {'medical_annual_dollars': 9000},                                   # dollars need a wage
+                {'vacation_hours': 100, 'days_per_week': 6},
+                {'vacation_hours': 100, 'shift_length': 10},
+                {'vacation_hours': 5000},
+                {'holidays_recognized': 5, 'holidays_worked': 8},
+                {'vacation_hours': 400, 'fmla_hours': 400, 'unpaid_absence_hours': 300, 'paid_sick_personal_hours': 300},
+                {'vacation_hours': 'lots'}):
+        assert call(client, 'overtime_cost_check', bad)['isError'] is True, bad
+
+
+def test_the_cost_questions_drive_the_tool_the_start_and_the_panel(client):
+    questions = json.load(open(os.path.join(ROOT, 'data', 'overtime_cost_questions.json'), encoding='utf-8'))
+    keys = [q['key'] for q in questions['questions']]
+    assert len(keys) == 14 and client.get('/api/overtime/health').get_json()['cost_questions'] == 14
+
+    tools = rpc(client, 'tools/list').get_json()['result']['tools']
+    props = next(tool for tool in tools if tool['name'] == 'overtime_cost_check')['inputSchema']['properties']
+    for key in keys + ['days_per_week', 'shift_length', 'average_pay_hours_per_week', 'straight_time_burden_percent']:
+        assert key in props, key
+
+    start = call(client, 'overtime_start')
+    text = start['content'][0]['text']
+    for q in questions['questions']:
+        assert (q['ask'] in text) == bool(q['core']), q['key']       # the core questions, and only those
+    assert 'do not recite those, call the result an estimate' in text
+    assert 'do not set it against a rule of thumb' in text
+    shown = start['structuredContent']['cost_questions']
+    assert [q['key'] for q in shown['questions']] == keys
+    assert all('source' not in q and 'ask' not in q for q in shown['questions'])     # the panel gets labels, not notes
+    assert next(q for q in shown['questions'] if q['key'] == 'vacation_hours')['hint'] == 'typical: 120'
+
+    for html in (rpc(client, 'resources/read', {'uri': engine.PANEL_URI}).get_json()['result']['contents'][0]['text'],
+                 client.get('/overtime/preview').get_data(as_text=True)):
+        assert engine.PANEL_QUESTIONS_MARK not in html
+        assert '"key": "vacation_hours"' in html and '"source":' not in html and '"ask":' not in html
+        assert '"default_overtime_burden": 14.0' in html and '"default_straight_time_burden": 65.0' in html
+
+    # what the page shows when opened as a bare file is the same wording the server writes in
+    bare = open(os.path.join(ROOT, 'templates', 'overtime_panel.html'), encoding='utf-8').read()
+    for sentence in (engine.BURDEN_QUESTION, engine.OVERTIME_BURDEN_NOTE, engine.ASSUMPTION):
+        assert sentence in bare, sentence
+    assert 'value="65"' in bare and 'value="14"' in bare
+
+
 def test_start_gives_the_ten_to_twenty_range(client):
     text = call(client, 'overtime_start')['content'][0]['text']
     assert '10 to 20 times' in text and 'significantly more expensive' in text
-    assert 'a 50% burden on straight time' in text and '{' not in text
+    assert 'a 65% burden on straight time' in text and '{' not in text
     assert 'Adverse cost is avoidable cost' in text and 'overtime costs more than straight time. It does.' in text
 
 
@@ -336,7 +456,7 @@ def test_cost_check_refuses_nonsense(client):
                 {'hourly_wage': 20, 'absenteeism_percent': 99, 'positions_to_cover': 10},
                 {'hourly_wage': 20, 'straight_time_burden_percent': 900}):
         assert call(client, 'overtime_cost_check', bad)['isError'] is True, bad
-    high_loading = call(client, 'overtime_cost_check', {'hourly_wage': 20, 'straight_time_burden_percent': 70})
+    high_loading = call(client, 'overtime_cost_check', {'hourly_wage': 20, 'straight_time_burden_percent': 80})
     assert high_loading['isError'] is False and 'no adverse cost' in high_loading['content'][0]['text']
     assert 'Adverse cost of being one person short: $0.00' in high_loading['content'][0]['text']
 

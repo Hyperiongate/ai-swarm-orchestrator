@@ -2,7 +2,7 @@
 The Overtime Connector - panel checks in a real browser
 File: tests/overtime/page_checks.py
 Created: December 27, 2026
-Last Updated: December 27, 2026 - the cost check asks for the manager's burden rate (Jim's ruling)
+Last Updated: December 27, 2026 - assumed burdens are 65% and 14%; the page's wording comes from the server
 
 PURPOSE:
     Opens templates/overtime_panel.html in Chromium twice: on its own (the
@@ -25,7 +25,12 @@ import sys
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PANEL = open(os.path.join(ROOT, 'templates', 'overtime_panel.html'), encoding='utf-8').read()
+sys.path.insert(0, ROOT)
+
+import overtime_connector as engine          # noqa: E402  (standard library only; no server is started)
+
+# The panel as the server sends it: with the cost questions written in.
+PANEL = engine.panel_html()
 
 # Stand-ins for the browser's voice and microphone, put in every frame.
 STAND_INS = """
@@ -104,6 +109,96 @@ ANSWER = {'view': 'present', 'question': 'What does it cost?', 'your_call': 'Do 
           'outside_knowledge_base': False}
 
 
+# Cases worked by the server (Python) and by the page (JavaScript). They must agree.
+SAME_SUM_CASES = [
+    {},
+    {'hourly_wage': 22, 'vacation_hours': 100},
+    {'hourly_wage': 23.58, 'retirement_percent': 5.5, 'workers_comp_percent': 3.3, 'medical_annual_dollars': 8685.69,
+     'vacation_hours': 139, 'fmla_hours': 40, 'unpaid_absence_hours': 0, 'paid_sick_personal_hours': 0,
+     'holidays_recognized': 10, 'holidays_worked': 0, 'lack_of_work_hours': 31},
+    {'hourly_wage': 30, 'days_per_week': 7, 'shift_length': 12},
+    {'hourly_wage': 30, 'days_per_week': 7, 'shift_length': 8, 'average_pay_hours_per_week': 44, 'holidays_worked': 6},
+    {'hourly_wage': 18.5, 'holidays_recognized': 12, 'holidays_worked': 4, 'holiday_premium': 1.5,
+     'shift_differential_dollars': 1.25, 'bonus_annual_dollars': 1500, 'medical_annual_dollars': 14000},
+    {'vacation_hours': 200, 'retirement_percent': 6, 'workers_comp_percent': 5},
+]
+
+
+def closer_checks(page, tag):
+    # the closer estimate: Jim's Cost of Time method, with blanks filled in
+    for box in ('#c_wage', '#c_pos', '#c_abs'):
+        page.fill(box, '')
+    page.fill('#c_load', '50'); page.fill('#c_bur', '10')
+    check(f'{tag} closer estimate is offered', page.locator('#closer').is_visible() and not page.locator('#closerfields').is_visible())
+    page.click('#closer > summary')
+    core = page.locator('#closerfields input')
+    check(f'{tag} four core boxes, typical values in grey', core.count() == 4
+          and page.get_attribute('#q_vacation_hours', 'placeholder') == 'typical: 120'
+          and page.get_attribute('#q_medical_annual_dollars', 'placeholder') == 'typical: 30% of wages'
+          and page.input_value('#q_vacation_hours') == '')
+    out = page.inner_text('#calcout')
+    check(f'{tag} nothing entered: still the quick answer', '150% of the wage' in out and 'Cost of Time' not in out, out)
+    check(f'{tag} more detail starts closed', not page.locator('#morefields').is_visible())
+    page.fill('#q_vacation_hours', '100'); page.fill('#c_wage', '22')
+    out = page.inner_text('#calcout')
+    check(f'{tag} the burden boxes step aside for the estimate', page.is_disabled('#c_load') and page.is_disabled('#c_bur'))
+    check(f'{tag} one figure and a wage give an estimate', 'An estimate by our Cost of Time method' in out and '$35.92' in out
+          and '$37.50' in out and '22.6 times' in out and '63.3%' in out and '10 to 20 times' not in out, out)
+    page.fill('#q_vacation_hours', '5000')
+    check(f'{tag} a silly figure is explained', 'enter a figure between 0 and 400' in page.inner_text('#calcout'))
+    page.fill('#q_vacation_hours', '')
+    page.fill('#q_medical_annual_dollars', '9000'); page.fill('#c_wage', '')
+    check(f'{tag} dollars need a wage', 'needs the hourly wage' in page.inner_text('#calcout'))
+    page.fill('#q_medical_annual_dollars', '')
+
+    # Jim's own calculator's saved case, typed into the boxes
+    page.click('#moredetail')
+    check(f'{tag} more detail opens', page.locator('#morefields').is_visible() and page.locator('#morefields input').count() == 9)
+    for box, value in (('#c_wage', '23.58'), ('#q_retirement_percent', '5.5'), ('#q_workers_comp_percent', '3.3'),
+                       ('#q_medical_annual_dollars', '8685.69'), ('#q_vacation_hours', '139'), ('#q_fmla_hours', '40'),
+                       ('#q_unpaid_absence_hours', '0'), ('#q_paid_sick_personal_hours', '0'),
+                       ('#q_holidays_recognized', '10'), ('#q_holidays_worked', '0'), ('#q_lack_of_work_hours', '31')):
+        page.fill(box, value)
+    out = page.inner_text('#calcout')
+    check(f'{tag} matches Jim\'s calculator: the workings', '1,790 are worked' in out and '1.12 hours' in out
+          and 'add 35.2%' in out, out)
+    check(f'{tag} matches Jim\'s calculator to the cent', '$35.77' in out and '$41.19' in out and '6.6 times' in out, out)
+    page.fill('#c_pos', '77')
+    check(f'{tag} absence is worked out from the time off', '84 people' in page.inner_text('#calcout'), page.inner_text('#calcout'))
+    page.select_option('#c_sched', '7-12')
+    out = page.inner_text('#calcout')
+    check(f'{tag} schedule choice changes the answer', '2,184 scheduled hours' in out, out)
+    page.select_option('#c_sched', '5-8')
+
+    # the page and the server do the same sums
+    for case in SAME_SUM_CASES:
+        server = engine.cost_of_time(dict(case, vacation_hours=case.get('vacation_hours', 120)))
+        browser_answer = page.evaluate('(given) => window.__overtimeCostOfTime(given)',
+                                       dict(case, vacation_hours=case.get('vacation_hours', 120)))
+        wage = case.get('hourly_wage')
+        if wage:
+            same = (abs(browser_answer['straight'] - server['loaded_straight_time_hour']) < 0.006
+                    and abs(browser_answer['overtime'] - server['overtime_hour']) < 0.006)
+        else:
+            same = (abs(100 * browser_answer['straight'] - server['loaded_straight_time_hour_percent_of_wage']) < 0.06
+                    and abs(100 * browser_answer['overtime'] - server['overtime_hour_percent_of_wage']) < 0.06)
+        times = server.get('overstaffing_costs_this_many_times_more')
+        same = same and ((times is None and browser_answer['times'] is None)
+                         or (times is not None and browser_answer['times'] is not None
+                             and abs(browser_answer['times'] - times) < 0.06))
+        same = same and abs(browser_answer['ratio'] - server['workings']['ratio_paid_to_worked']) < 0.0001
+        check(f'{tag} page and server agree: {sorted(case) or "typical"}', same,
+              json.dumps([browser_answer['straight'], browser_answer['overtime'], browser_answer['times'], times]))
+
+    # leave it as it was found
+    for box in page.locator('#closer input').all():
+        box.fill('')
+    page.fill('#c_wage', ''); page.fill('#c_pos', '')
+    page.click('#closer > summary')
+    check(f'{tag} closed again: back to the quick answer', '150% of the wage' in page.inner_text('#calcout')
+          and page.is_enabled('#c_load') and page.is_enabled('#c_bur'))
+
+
 def preview_checks(browser, width, shots):
     context = browser.new_context(viewport={'width': width, 'height': 900})
     context.add_init_script(STAND_INS)
@@ -124,12 +219,18 @@ def preview_checks(browser, width, shots):
     out = page.inner_text('#calcout')
     box = page.inner_text('#calcbox')
     check(f'{tag} asks for the burden rate', 'all-in burden rate on straight-time wages' in box
-          and 'vacations, holidays, benefits and payroll taxes' in box and 'between 40 and 65 percent' in box)
-    check(f'{tag} states the assumed overtime burden', 'assume a burden rate of 10 percent, which is payroll taxes and perhaps your 401k plan' in box)
-    check(f'{tag} default: Jim\'s standard assumptions, no wage needed', page.input_value('#c_bur') == '10'
-          and page.input_value('#c_load') == '50' and page.input_value('#c_wage') == ''
-          and '150% of the wage' in out and '165% of the wage' in out and '15% of the wage' in out and '$' not in out
-          and '10.0% more' in out and '10.0 times' in out and '10 to 20 times' in out, out)
+          and 'vacations, holidays, benefits and payroll taxes' in box and 'between 50 and 75 percent' in box
+          and engine.BURDEN_QUESTION in box)
+    check(f'{tag} states the assumed overtime burden', engine.OVERTIME_BURDEN_NOTE in box
+          and "assume a burden rate of 14 percent, which is payroll taxes, your 401k plan and workers' comp" in box
+          and 'assumed 14' in box)
+    check(f'{tag} default: the assumed burdens, no wage needed', page.input_value('#c_bur') == '14'
+          and page.input_value('#c_load') == '65' and page.input_value('#c_wage') == ''
+          and '165% of the wage' in out and '171% of the wage' in out and '6% of the wage' in out and '$' not in out
+          and '3.6% more' in out and '27.5 times' in out and '10 to 20 times' not in out, out)
+    check(f'{tag} the standard statement is the server\'s', engine.ASSUMPTION in box and '27.5 times' in engine.ASSUMPTION)
+    # Jim's own checks of December 27 were made at a 10% overtime burden
+    page.fill('#c_bur', '10')
     page.fill('#c_load', '65')
     check(f'{tag} at 65% overtime is no dearer', 'being short carries no adverse cost' in page.inner_text('#calcout'), page.inner_text('#calcout'))
     page.fill('#c_load', '45')
@@ -137,8 +238,6 @@ def preview_checks(browser, width, shots):
     check(f'{tag} at 45%', '145% of the wage' in out and '20% of the wage' in out and ('7.2 times' in out or '7.3 times' in out), out)
     page.fill('#c_load', '50')
     out = page.inner_text('#calcout')
-    check(f'{tag} the assumptions are stated', 'a 50% burden on straight time' in page.inner_text('#calcbox')
-          and 'the adverse cost of overstaffing is 10 times the adverse cost of understaffing' in page.inner_text('#calcbox'))
     check(f'{tag} adverse cost is explained', 'Adverse cost is avoidable cost' in page.inner_text('#calcbox')
           and 'Adverse cost of overstaffing: 10.0 times the adverse cost of understaffing' in out
           and 'because the right cost was zero' in out, out)
@@ -171,6 +270,8 @@ def preview_checks(browser, width, shots):
     check(f'{tag} headcounts need no wage', '84 people' in out and '7 have nothing to do.' in out and '$' not in out, out)
     page.fill('#c_wage', '20'); page.fill('#c_load', '70'); page.fill('#c_bur', '10')
     check(f'{tag} high loading case', 'being short carries no adverse cost' in page.inner_text('#calcout'))
+
+    closer_checks(page, tag)
 
     # a topic: the sample answer is shown and spoken in order
     page.click('#chips .chip >> nth=0')
