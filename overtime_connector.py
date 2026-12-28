@@ -2,7 +2,7 @@
 The Overtime Connector - engine
 File: overtime_connector.py
 Created: December 27, 2026
-Last Updated: December 27, 2026 - assumed burdens moved to what Jim's workbooks show: 65% and 14%
+Last Updated: December 27, 2026 - a discussion, not a calculation: the fixes, the sides of each fix, a wider knowledge base
 
 PURPOSE:
     A connector (a remote MCP server) that a plant manager adds to his OWN AI
@@ -10,7 +10,7 @@ PURPOSE:
     his AI four things:
 
       1. overtime_start       how an overtime consultation runs, and the topics
-      2. overtime_search      Jim's overtime knowledge base, a few entries at a time
+      2. overtime_search      Jim's knowledge base, a few entries at a time
       3. overtime_cost_check  Jim's cost arithmetic on the manager's own numbers
       4. overtime_present     shows (and speaks) the two advisers' answers in a
                               panel inside the chat
@@ -32,7 +32,10 @@ THE KNOWLEDGE BASE HAS TWO LAYERS:
              Jim's unpublished notes. THIS REPO IS PUBLIC ON GITHUB: the
              private file must never be committed. If it is missing the
              connector still works on the public layer alone.
-    Both are built by tools/overtime/build_overtime_kb.py.
+    Both are built by tools/overtime/build_overtime_kb.py. Since the afternoon
+    of December 27, 2026 they hold far more than overtime: every published
+    page about running a shift operation, every lesson, the schedule
+    knowledge base, the book manuscript and passages from Jim's conversations.
 
 NOTES FOR WHOEVER WORKS ON THIS NEXT:
     - The MCP side is plain JSON-RPC over one POST route (routes/overtime.py).
@@ -48,6 +51,41 @@ NOTES FOR WHOEVER WORKS ON THIS NEXT:
     - The two advisers' names and roles are in GUIDES below.
 
 CHANGELOG:
+- December 27, 2026 (about 14:35, after three Dream Team dreams on the panel's layout): IT IS A
+  DISCUSSION, NOT A CALCULATION. Jim's rulings, in his words:
+  - A manager opens with symptoms: "high overtime and the workforce is getting
+    burnt out and starting to complain, and absenteeism is going up. From
+    there, I start asking things about what is your schedule and what do you
+    think is causing the overtime?"
+  - "I ask him what his best guess is about what's wrong, and he is usually
+    right ... What he's looking for is, how do I fix this?"
+  - The fixes "would include increasing staffing, redistribution of manpower,
+    redistribution of work, fixing overtime policies, improving overtime
+    distribution, including how early it is notified."
+  - "It is important to look at the cost of overtime to the employees ... this
+    will save you $1 million in overtime costs, and every employee will lose
+    $20,000 a year in income." So "one of the questions is always, how long
+    have you been working high overtime?"
+  - "Every move he makes, it should be a discussion about the pluses and
+    minuses from an employee perspective, from a work in progress or a
+    warehousing perspective, to a labor perspective, shortage, hiring,
+    training, managing ... It feels like we're trying to get some pat answers
+    here, and I think it's more of a discussion."
+  WHAT CHANGED HERE:
+  - OPENING_QUESTIONS, FIXES and SIDES below are those rulings as data.
+    overtime_start now tells the manager's AI to run a discussion: take his
+    read of his own problem as right, ask the opening questions one at a time,
+    take one fix at a time, search the knowledge base once for each side of
+    that fix, and bring the cost check in when cost is the side being
+    discussed. overtime_start's result also carries the three lists.
+  - Morgan now speaks for the operation as a whole (coverage, cost, work in
+    progress, hiring and training); Riley's side adds time off.
+  - _ALSO has the words a manager uses for these fixes and sides.
+  - The knowledge base is no longer only about overtime (see above), so the
+    tool descriptions say "shift work knowledge base".
+  - NOT changed: the panel's screens, the six topic buttons, the cost
+    arithmetic, the key, and what is stored (nothing).
+  - Version 0.2.0.
 - December 27, 2026 (later the same day): JIM'S TWO RULINGS, after he read the first build.
   1. OVERTIME BURDEN. An overtime hour carries payroll tax (about 7.5%) and
      also things like the 401k match and workers' comp. "An overtime burden of
@@ -146,7 +184,7 @@ DEFAULT_PRIVATE_KB_PATH = '/etc/secrets/overtime_kb_private.json'
 
 SERVER_NAME = 'shiftwork-overtime'
 SERVER_TITLE = 'Shiftwork Solutions: Overtime'
-SERVER_VERSION = '0.1.0'
+SERVER_VERSION = '0.2.0'
 PANEL_URI = 'ui://shiftwork-overtime/panel.html'
 PANEL_MIME = 'text/html;profile=mcp-app'
 UI_EXTENSION = 'io.modelcontextprotocol/ui'
@@ -196,9 +234,43 @@ RULE_OF_THUMB = ("Shiftwork Solutions' rule of thumb across operations is 10 to 
 # The two advisers the manager talks to. They take opposite sides on purpose:
 # the tension between coverage and the crews is the real job.
 GUIDES = {
-    'operations': {'name': 'Morgan', 'role': 'Operations', 'speaks_for': 'coverage and cost'},
-    'workforce': {'name': 'Riley', 'role': 'Workforce', 'speaks_for': 'the crews: fatigue, income and fairness'},
+    'operations': {'name': 'Morgan', 'role': 'Operations',
+                   'speaks_for': 'the operation: coverage, cost, work in progress, hiring and training'},
+    'workforce': {'name': 'Riley', 'role': 'Workforce',
+                  'speaks_for': 'the crews: income, time off, fatigue and fairness'},
 }
+
+# Jim's rulings of December 27, 2026 (about 14:00 to 14:35). A manager opens
+# with symptoms and is usually right about them. These are the questions Jim
+# asks next, the places a fix can come from, and the sides every fix is
+# discussed from. overtime_start gives all three to the manager's AI.
+OPENING_QUESTIONS = [
+    'Why is overtime the problem for you: the cost, fatigue, people leaving, complaints, or something else?',
+    'What is your schedule? (The days and hours you run, the shift length, the number of crews.)',
+    'What do you think is causing the overtime?',
+    'How long have you been working high overtime?',
+]
+HOW_LONG_NOTE = ('The last one matters because employees who have worked high overtime for a long time have built their '
+                 'lives on the income: they complain about the overtime, and they will object even more loudly if it is '
+                 'taken away.')
+FIXES = [
+    {'label': 'Increase staffing', 'search': 'increase staffing hire more people overstaffing'},
+    {'label': 'Redistribute manpower', 'search': 'move people between crews shifts days relief crew cross-training'},
+    {'label': 'Redistribute the work', 'search': 'move work across the week level variable workload'},
+    {'label': 'Fix the overtime policies', 'search': 'overtime pay policies rules premium'},
+    {'label': 'Improve how overtime is distributed, including how early people are told',
+     'search': 'overtime distribution who works it advance notice'},
+]
+SIDES = [
+    {'label': 'The employees', 'covers': 'the income they gain or lose, their time off, fatigue, fairness',
+     'search': 'employees income dependency time off fatigue fairness'},
+    {'label': 'Work in progress and warehousing', 'covers': 'what happens to inventory, buffers and the departments up and down the line',
+     'search': 'inventory buffer upstream downstream warehouse'},
+    {'label': 'Labor', 'covers': 'whether the people can be found: shortage, hiring, training time, supervising and managing them',
+     'search': 'labor market hiring training time supervisors'},
+    {'label': 'Cost', 'covers': 'the adverse cost of being short against being over',
+     'search': 'cost of overtime against straight time adverse cost'},
+]
 
 TOPICS = [
     {'label': 'What overtime really costs', 'ask': 'What does an hour of overtime really cost us compared with straight time?'},
@@ -211,17 +283,28 @@ TOPICS = [
 
 HOW_IT_RUNS = """OVERTIME CONSULTATION: Shiftwork Solutions (Jim Dillingham, 35 years of shift work consulting, hundreds of operations).
 
+THIS IS A DISCUSSION, NOT A CALCULATION. There are no pat answers here. Every fix has pluses and minuses, and the manager decides.
+
 How this consultation runs:
 1. The manager talks with two advisers. {op_name} ({op_role}) speaks for {op_for}. {wf_name} ({wf_role}) speaks for {wf_for}. They are meant to disagree where the knowledge base supports both sides, because that tension is the real decision.
-2. For each question from the manager: call overtime_search first, then call overtime_present with each adviser's answer, the entry ids you used, and one question that hands the decision back to the manager.
-3. The shift work substance comes from the knowledge base entries, in Jim Dillingham's wording and numbers. If the entries do not cover a question, say so plainly; do not fill the gap with general knowledge presented as his.
-4. The cost comparison is always about adverse cost; say so, because managers hear it and object that overtime costs more than straight time. It does. {adverse} {assumption} Across operations the range is 10 to 20 times; some entries say ten times and one says 20 times. Give it as that range, and as significantly more expensive either way. Always give the assumptions with the figure.
-5. Before giving any cost figure, ask the manager this, in these words or close to them: "{burden_question}" Then tell him: "{overtime_note}" Then call overtime_cost_check with his figure as straight_time_burden_percent and give him his own adverse cost of understaffing against overstaffing. His own number stands on its own: do not set it against a rule of thumb. If he does not know his burden rate, or wants a closer estimate, ask these instead, one at a time, and pass whatever he gives to overtime_cost_check (leave out straight_time_burden_percent):
+2. He will usually open with symptoms: overtime is high, people are burnt out and complaining, absenteeism is going up. He is usually right about his own plant. Take his read as correct. Do not put it on trial and do not explain his problem back to him. What he wants to know is how to fix it.
+3. Early on, ask these, one at a time, in plain words, and skip any he has already answered:
+{opening_questions}
+{how_long_note}
+4. A fix can come from these places:
+{fixes}
+Take ONE fix at a time. Do not hand him a recommendation. Lay out its pluses and minuses from each of these sides, over as many turns as it takes:
+{sides}
+Before any fix that would reduce overtime, bring up what the employees would lose in income. A saving for the company can be a large pay cut for each of them.
+5. For each question from the manager, and for each side of a fix: call overtime_search first (a separate search for each side works better than one search for everything), then call overtime_present with each adviser's answer, the entry ids you used, and one question that hands the decision, or the next fact needed, back to the manager.
+6. The shift work substance comes from the knowledge base entries, in Jim Dillingham's wording and numbers. If the entries do not cover a side or a question, say so plainly; do not fill the gap with general knowledge presented as his. Some entries are his spoken words written down by machine, with slips; read them for the meaning.
+7. Cost is one side of the discussion, not the answer. Bring it in when cost is what is being discussed. The cost comparison is always about adverse cost; say so, because managers hear it and object that overtime costs more than straight time. It does. {adverse} {assumption} Across operations the range is 10 to 20 times; some entries say ten times and one says 20 times. Give it as that range, and as significantly more expensive either way. Always give the assumptions with the figure.
+8. Before giving any cost figure, ask the manager this, in these words or close to them: "{burden_question}" Then tell him: "{overtime_note}" Then call overtime_cost_check with his figure as straight_time_burden_percent and give him his own adverse cost of understaffing against overstaffing. His own number stands on its own: do not set it against a rule of thumb. If he does not know his burden rate, or wants a closer estimate, ask these instead, one at a time, and pass whatever he gives to overtime_cost_check (leave out straight_time_burden_percent):
 {cost_questions}
 He can skip any of them. What he leaves out is filled in with typical values; do not recite those, call the result an estimate, and say what was filled in only if he asks where a number came from. If he gives nothing at all, use {default_burden} percent and say that it is an assumption.
-6. Before advising on this plant, ask for its other facts, one question at a time: where the overtime falls (which crews, which days), the absenteeism rate, how overtime is assigned, and how much notice people get. Use overtime_cost_check for any arithmetic on the manager's own figures.
-7. The answers are read aloud in the panel. Keep each adviser to about 70 words, in plain speech, with no lists or symbols.
-8. Nothing the manager says is stored by this connector.
+9. As the discussion needs them, ask for the plant's other facts, one question at a time: where the overtime falls (which crews, which days), the absenteeism rate, how overtime is assigned, and how much notice people get. Use overtime_cost_check for any arithmetic on the manager's own figures.
+10. The answers are read aloud in the panel. Keep each adviser to about 70 words, in plain speech, with no lists or symbols. One side of one fix is enough for one answer.
+11. Nothing the manager says is stored by this connector.
 
 Topics the knowledge base covers:
 {topics}
@@ -261,7 +344,23 @@ _ALSO = {
     'income': ('dependency', 'compensation', 'depend'), 'paycheck': ('dependency', 'compensation', 'income'),
     'seasonal': ('seasonality', 'peak'), 'peak': ('seasonality', 'seasonal'),
     'sick': ('absenteeism', 'call-out'), 'call-ins': ('absenteeism', 'call-out'), 'call-in': ('absenteeism', 'call-out'),
-    'burned': ('fatigue',), 'exhausted': ('fatigue',),
+    'burned': ('fatigue',), 'exhausted': ('fatigue',), 'burnt': ('fatigue',),
+    # the fixes and the sides of December 27, 2026
+    'notified': ('advance', 'notice', 'predictable'), 'told': ('advance', 'notice'), 'early': ('advance', 'notice'),
+    'redistribute': ('flexibility',), 'redistribution': ('flexibility',),
+    'manpower': ('staffing', 'crew', 'relief', 'coverage', 'cross-trained'),
+    'workload': ('variable', 'workload', 'demand'), 'level': ('variable', 'workload'),
+    'week': ('variable', 'workload'), 'spread': ('variable', 'workload'), 'balance': ('variable', 'workload'),
+    'wip': ('inventory', 'buffer', 'upstream', 'downstream', 'bottleneck'),
+    'progress': ('inventory', 'buffer', 'upstream', 'downstream', 'bottleneck'),
+    'inventory': ('buffer', 'upstream', 'downstream'), 'warehousing': ('warehouse', 'inventory', 'distribution'),
+    'warehouse': ('distribution', 'inventory'),
+    'shortage': ('labor', 'recruiting', 'turnover', 'market'), 'recruit': ('recruiting', 'labor', 'market'),
+    'training': ('skill', 'cross-trained', 'trained', 'train'), 'train': ('skill', 'cross-trained', 'trained'),
+    'managing': ('supervisor', 'supervisors'), 'supervising': ('supervisor', 'supervisors'),
+    'policy': ('policies', 'premium', 'rules'), 'policies': ('policy', 'premium', 'rules'),
+    'lose': ('dependency', 'income', 'loss'), 'pay': ('income', 'compensation'),
+    'lifestyle': ('dependency', 'income'), 'long': ('sustained', 'dependency'),
 }
 
 
@@ -857,21 +956,24 @@ def tool_list():
         {
             'name': 'overtime_start',
             'title': 'Start an overtime consultation',
-            'description': ('Start an overtime consultation built on the Shiftwork Solutions overtime knowledge base '
+            'description': ('Start an overtime consultation built on the Shiftwork Solutions shift work knowledge base '
                             '(Jim Dillingham, 35 years of shift schedule consulting for 24/7 operations). Call this '
                             'first when the user wants to understand, reduce, justify or restructure overtime in a '
-                            'plant, warehouse or other shift operation. It returns how the consultation runs and the '
-                            'topics covered, and opens the consultation panel in the chat.'),
+                            'plant, warehouse or other shift operation. It returns how the consultation runs (a '
+                            'discussion of each possible fix from several sides, not a calculation), the questions to '
+                            'ask first and the topics covered, and opens the consultation panel in the chat.'),
             'inputSchema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
             'annotations': dict(read_only, title='Start an overtime consultation'),
             '_meta': _ui_meta(),
         },
         {
             'name': 'overtime_search',
-            'title': 'Search the overtime knowledge base',
-            'description': ('Search the Shiftwork Solutions overtime knowledge base and return the best matching '
-                            'entries in full, each with its id. Use it before answering any overtime question in a '
-                            'consultation, and answer from what it returns.'),
+            'title': 'Search the shift work knowledge base',
+            'description': ('Search the Shiftwork Solutions shift work knowledge base (overtime, staffing, schedules, '
+                            'policies, absenteeism, how employees see all of it, changing a schedule) and return the '
+                            'best matching entries in full, each with its id. Use it before answering any question in '
+                            'a consultation, and answer from what it returns. When a fix is being discussed, search '
+                            'once for each side of it: the employees, work in progress and warehousing, labor, cost.'),
             'inputSchema': {
                 'type': 'object',
                 'properties': {
@@ -880,7 +982,7 @@ def tool_list():
                 },
                 'required': ['query'], 'additionalProperties': False,
             },
-            'annotations': dict(read_only, title='Search the overtime knowledge base'),
+            'annotations': dict(read_only, title='Search the shift work knowledge base'),
         },
         {
             'name': 'overtime_cost_check',
@@ -915,7 +1017,8 @@ def tool_list():
                             f"({GUIDES['operations']['role']}) and {GUIDES['workforce']['name']} "
                             f"({GUIDES['workforce']['role']}) each give their view, then the decision goes back to the "
                             'manager. Call overtime_search first and pass the ids of the entries the answer rests on. '
-                            'Each view is read aloud: plain speech, about 70 words, no lists or symbols.'),
+                            'Each view is read aloud: plain speech, about 70 words, no lists or symbols. One side of '
+                            'one fix is enough for one answer; the discussion carries on over several.'),
             'inputSchema': {
                 'type': 'object',
                 'properties': {
@@ -971,6 +1074,10 @@ def call_tool(name, args):
                 op_name=op['name'], op_role=op['role'], op_for=op['speaks_for'],
                 wf_name=wf['name'], wf_role=wf['role'], wf_for=wf['speaks_for'],
                 topics='\n'.join(f"- {topic['label']}" for topic in TOPICS),
+                opening_questions='\n'.join(f'   - {question}' for question in OPENING_QUESTIONS),
+                how_long_note=HOW_LONG_NOTE,
+                fixes='\n'.join(f"   - {fix['label']}" for fix in FIXES),
+                sides='\n'.join(f"   - {side['label']}: {side['covers']}" for side in SIDES),
                 count=count, layer_note=layer_note, assumption=ASSUMPTION, adverse=ADVERSE_COST,
                 burden_question=BURDEN_QUESTION, overtime_note=OVERTIME_BURDEN_NOTE,
                 default_burden=f'{DEFAULT_STRAIGHT_TIME_BURDEN:g}',
@@ -980,6 +1087,7 @@ def call_tool(name, args):
                 return _text_result('The overtime knowledge base is not loaded on the server, so a consultation '
                                     'cannot run right now.', is_error=True)
             return _text_result(text, {'view': 'start', 'guides': _guides_public(), 'topics': TOPICS, 'entries': count,
+                                       'opening_questions': OPENING_QUESTIONS, 'fixes': FIXES, 'sides': SIDES,
                                        'burden_question': BURDEN_QUESTION, 'overtime_burden_note': OVERTIME_BURDEN_NOTE,
                                        'cost_questions': questions_for_panel()})
 
@@ -990,7 +1098,7 @@ def call_tool(name, args):
                 limit = 4
             found = search(query, limit)
             if not found:
-                return _text_result('The overtime knowledge base has no entry that matches this question. '
+                return _text_result('The knowledge base has no entry that matches this question. '
                                     'Tell the manager it is not covered; do not answer it as Shiftwork Solutions.',
                                     {'view': 'search', 'entries': []})
             blocks = [f"[{entry['id']}] {entry['title']}\n{entry['text']}" for entry in found]

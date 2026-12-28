@@ -2,7 +2,7 @@
 The Overtime Connector - server tests
 File: tests/overtime/test_overtime_server.py
 Created: December 27, 2026
-Last Updated: December 27, 2026 - assumed burdens are 65% and 14% (Jim's rulings after seeing his workbooks)
+Last Updated: December 27, 2026 - a discussion, not a calculation: the opening questions, the fixes, the sides
 
 PURPOSE:
     Dry-run tests for routes/overtime.py and overtime_connector.py. They start
@@ -509,5 +509,68 @@ def test_nothing_a_manager_says_reaches_the_log(client, caplog):
 def test_preview_page_is_served(client):
     page = client.get('/overtime/preview')
     assert page.status_code == 200 and b'Overtime consultation' in page.data
+
+
+# Jim's rulings of December 27, 2026 (afternoon): a discussion, not a calculation.
+
+def test_start_runs_a_discussion_not_a_calculation(client):
+    result = call(client, 'overtime_start')
+    text, shown = result['content'][0]['text'], result['structuredContent']
+    assert 'THIS IS A DISCUSSION, NOT A CALCULATION' in text and 'no pat answers' in text
+    # he is usually right about his own plant, and wants the fix
+    assert 'He is usually right about his own plant' in text and 'how to fix it' in text
+    # the questions Jim asks first, the "how long" one among them, and why it matters
+    for question in engine.OPENING_QUESTIONS:
+        assert question in text
+    assert 'What is your schedule?' in text and 'What do you think is causing the overtime?' in text
+    assert 'How long have you been working high overtime?' in text and engine.HOW_LONG_NOTE in text
+    # the five places a fix comes from, one at a time, with no recommendation handed down
+    assert [fix['label'] for fix in engine.FIXES] == [
+        'Increase staffing', 'Redistribute manpower', 'Redistribute the work', 'Fix the overtime policies',
+        'Improve how overtime is distributed, including how early people are told']
+    for fix in engine.FIXES:
+        assert fix['label'] in text
+    assert 'Take ONE fix at a time' in text and 'Do not hand him a recommendation' in text
+    # the sides of every fix
+    assert [side['label'] for side in engine.SIDES] == ['The employees', 'Work in progress and warehousing', 'Labor', 'Cost']
+    for side in engine.SIDES:
+        assert f"{side['label']}: {side['covers']}" in text
+    assert 'shortage, hiring, training time' in text
+    assert 'what the employees would lose in income' in text
+    # cost is one side, and the earlier cost rulings still stand
+    assert 'Cost is one side of the discussion, not the answer' in text
+    assert engine.BURDEN_QUESTION in text and engine.ADVERSE_COST in text and '10 to 20 times' in text
+    assert 'Nothing the manager says is stored' in text
+    # the panel and the AI app get the lists as data too
+    assert shown['opening_questions'] == engine.OPENING_QUESTIONS
+    assert shown['fixes'] == engine.FIXES and shown['sides'] == engine.SIDES
+    assert len(shown['topics']) == 6                        # the panel's six topic buttons are unchanged
+
+
+def test_every_fix_and_every_side_finds_something(client):
+    # on the published material alone (the made-up private file holds one entry)
+    for item in engine.FIXES + engine.SIDES:
+        for query in (item['label'], item['search']):
+            found = call(client, 'overtime_search', {'query': query, 'limit': 6})['structuredContent']['entries']
+            assert found, query
+
+
+def test_the_wider_knowledge_base_answers_beyond_overtime(client):
+    def titles(query):
+        found = call(client, 'overtime_search', {'query': query, 'limit': 6})['structuredContent']['entries']
+        return ' | '.join(entry['title'] for entry in found)
+    assert 'Relief Crew' in titles('redistribute manpower between crews')
+    assert 'Advance Notice' in titles('how early people are notified about overtime')
+    assert 'Variable Workloads' in titles('redistribute the work across the week')
+    assert 'Policies' in titles('fix our overtime policies')
+    assert 'Training' in titles('training new people in a distribution center')
+    assert client.get('/api/overtime/health').get_json()['entries_public'] > 400
+
+
+def test_search_tool_says_to_search_each_side(client):
+    tools = {tool['name']: tool for tool in rpc(client, 'tools/list').get_json()['result']['tools']}
+    assert 'once for each side' in tools['overtime_search']['description']
+    assert 'not a calculation' in tools['overtime_start']['description']
+    assert engine.SERVER_VERSION == '0.2.0'
 
 # I did no harm and this file is not truncated

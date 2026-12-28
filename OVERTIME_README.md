@@ -1,5 +1,12 @@
 # The Overtime Connector (inside the AI Swarm Orchestrator)
 
+Updated on 27 December 2026, about 15:45: **a discussion, not a calculation**,
+and a knowledge base about nine times the size. After three Dream Team dreams
+on the panel's layout, Jim ruled that the advisers discuss each possible fix
+from several sides instead of handing over a number, and said to widen what
+they draw on as far as needed. See "Jim's rulings", item 9, and "The knowledge
+base has two layers". The panel's screens are unchanged.
+
 Updated again on 27 December 2026, about 11:25: the assumed burdens now
 follow Jim's workbooks (most companies 50 to 75% all-in; 65% when a manager
 gives none; 14% on overtime), and he is content for all of it to be in this
@@ -26,7 +33,7 @@ and one panel:
 | Tool | What it does |
 | --- | --- |
 | `overtime_start` | Explains how a consultation runs, lists the topics, opens the panel |
-| `overtime_search` | Returns the best matching entries from the overtime knowledge base |
+| `overtime_search` | Returns the best matching entries from the shift work knowledge base |
 | `overtime_cost_check` | The manager's adverse cost, worked from his own burden rate |
 | `overtime_present` | Shows and speaks one answer: both advisers, then "your call" |
 
@@ -56,19 +63,40 @@ memory for ten minutes to slow guessing.
 
 | Layer | File | Entries | Where it comes from |
 | --- | --- | --- | --- |
-| Public | `data/overtime_kb_public.json` (in this repo) | 66 | Nine pages already published on shift-work.com |
-| Private | `E:\Knowledge\Overtime_Connector\overtime_kb_private.json` (NOT in this repo) | 24 | Lessons Learned #15 (section 7), #16, #17, #18, #19 and section 3 of the shift schedule knowledge base |
+| Public | `data/overtime_kb_public.json` (in this repo) | 515 | 64 pages already published on shift-work.com: the resource guides, the focused pages, the 20 case studies and the 7 industry pages |
+| Private | `E:\Knowledge\Overtime_Connector\overtime_kb_private.json` (NOT in this repo) | 297 | See below |
+
+The private layer (297 entries, about 580,000 characters):
+
+| Entries | Source |
+| --- | --- |
+| 205 | The Shiftwork Solutions **book manuscript**: the newest draft of each of 15 chapters and 4 appendices (December 2016 and January 2017), from `E:\Knowledge\1 other project files\Shiftwork Book\Book Chapters` |
+| 53 | **Lessons Learned**: every lesson except #9 (getting project goals in writing, which is about running an engagement) |
+| 24 | The **shift schedule knowledge base**, sections 2, 3, 4, 5, 6 and 8 (1 and 7 are about software) |
+| 15 | Passages of Jim's own words picked from his **saved conversations with Claude** (`E:\Claude_Conversations`). The picks are listed in `E:\Knowledge\Overtime_Connector\conversation_picks.json` |
+
+Until the afternoon of 27 December the knowledge base held only overtime
+material: 66 public entries from nine pages and 24 private entries. Every one
+of those 90 is still in it.
 
 Every entry is Jim's own wording, cut into pieces by heading. Nothing was
-rewritten or added. The builder refuses to write an entry that contains a
-client folder name from `E:\Knowledge`.
+rewritten or added. The conversation passages are spoken words written down by
+machine and are kept as they are, slips included. The builder refuses to write
+an entry that contains a client folder name from `E:\Knowledge` (it now also
+catches the first word of a longer folder name).
 
 The private file reaches the server as a Render **Secret File**, which is not
 part of the repo. Without it the connector still works, on the published
 material only, and says so.
 
-Left out on purpose: the overtime tax break article (tax rules go out of date)
-and every client folder.
+Left out on purpose: the overtime tax break article (tax rules go out of
+date); the pages about AI, the economy and reshoring; Lesson #9; the older
+drafts of the book; and every client folder.
+
+**Size.** Render allows 1 MB of Secret Files for one service, all of them
+together. The private file is about 582,000 bytes (it is written without line
+breaks to keep it small). If this service already has other Secret Files, add
+them up first.
 
 ## Try it in three steps
 
@@ -111,11 +139,13 @@ consultation."**
 
 Tested 27 December 2026, all passing:
 
-- **32 server tests** (`tests/overtime/test_overtime_server.py`): the key in
+- **36 server tests** (`tests/overtime/test_overtime_server.py`): the key in
   all three forms, locked with no key, a short key, the guessing limit, the
   whole connector conversation, every tool, bad input, the public layer alone,
-  that nothing a manager says reaches the log, and the two cost examples
-  below.
+  that nothing a manager says reaches the log, the two cost examples below,
+  that the consultation is described as a discussion with Jim's opening
+  questions, fixes and sides, and that every fix and every side finds
+  something in the published layer alone.
 - **140 browser checks** (`tests/overtime/page_checks.py`) in a real Chromium:
   the preview at desktop and phone width, the cost check, the voice order and
   two voices, sound off, the microphone, a blocked microphone, and the panel
@@ -215,6 +245,41 @@ Tested 27 December 2026, all passing:
    repo, the Cost of Time method and typical values included. The unpublished
    Lessons Learned entries are still kept out of it and reach the server as a
    Secret File.
+9. **A discussion, not a calculation** (about 14:00 to 14:40, answering the
+   Dream Team judge's three questions; the dreams are in the project's
+   Overtime Dream Journal).
+   - A manager opens with symptoms: "high overtime and the workforce is
+     getting burnt out and starting to complain, and absenteeism is going up.
+     From there, I start asking things about what is your schedule and what do
+     you think is causing the overtime?"
+   - "I ask him what his best guess is about what's wrong, and he is usually
+     right ... What he's looking for is, how do I fix this?"
+   - The fixes "would include increasing staffing, redistribution of manpower,
+     redistribution of work, fixing overtime policies, improving overtime
+     distribution, including how early it is notified."
+   - "It is important to look at the cost of overtime to the employees." A
+     change that saves the company $1 million in overtime can cost every
+     employee $20,000 a year. So "one of the questions is always, how long
+     have you been working high overtime?"
+   - "Every move he makes, it should be a discussion about the pluses and
+     minuses from an employee perspective, from a work in progress or a
+     warehousing perspective, to a labor perspective, shortage, hiring,
+     training, managing ... It feels like we're trying to get some pat answers
+     here, and I think it's more of a discussion."
+   - "I want you to broaden the scope of what you're looking into as much as
+     you need to."
+
+   What that changed: `overtime_start` now tells the manager's AI to take his
+   read of his own plant as right, ask four opening questions one at a time
+   (why overtime is the problem, his schedule, what he thinks causes it, how
+   long it has been high), take one fix at a time from the five above, and
+   discuss it from four sides (the employees; work in progress and
+   warehousing; labor; cost) with a separate search for each side. Cost is
+   one side, brought in when it is the side being discussed. Morgan speaks
+   for the operation as a whole and Riley for the crews. The lists are
+   `OPENING_QUESTIONS`, `FIXES` and `SIDES` in `overtime_connector.py`.
+   What it did not change: the panel's screens and its six topic buttons, the
+   cost arithmetic, the key, and what is stored (nothing).
 
 ## The cost questions (the template to correct)
 
@@ -306,22 +371,50 @@ understaffing.
    consultation. The 25 December build plan recorded that connector directory
    rules bar instructions that steer the AI. That does not stop a custom
    connector you add yourself; it matters before any directory listing.
-5. **The design team has not dreamed on this yet.** This first version was
-   built plain so there is a real test to give the dreamers. The Dream Team
-   page holds one idea at a time, so running it on overtime replaces the bread
-   idea there (the bread dreams are kept in the Dream Journal).
+5. **The design team has dreamed three times on the layout** (27 December).
+   Nothing has been built from the dreams: no real test stands behind them
+   yet. What survived Jim's answers: open with his symptoms, take his schedule
+   in his own messy words and draw it rough, and end with something he takes
+   back to the plant. The fix screen that showed one number was ruled out
+   (ruling 9). The bread idea that was on the Dream Team page is saved in the
+   project (`Dream_Team_Bread_Setup_Saved_2026-12-27.md`).
+6. **The book manuscript is ten years old.** It is by far the largest part of
+   the private layer (205 of 297 entries). Where it says something you no
+   longer hold, the advisers will still quote it. Say which chapters to drop,
+   or correct the manuscript and rebuild.
+7. **Work in progress and warehousing is still the thinnest side.** Nothing in
+   any of the sources uses the words "work in progress". What there is talks
+   about inventory, buffers and the departments up and down the line (about 50
+   entries). If you have written about it somewhere else, point to it.
+8. **Which lessons a plant manager should hear.** Lessons #1, #4, #5, #7, #8
+   and #10 are written to a consultant ("never let the client implement
+   without..."). They are in, because the substance applies to a manager too.
+   `SKIP_LESSONS` in the builder is the list to add to.
+9. **The conversation picks are Claude's.** Fifteen passages were picked from
+   about 2,400 saved conversations by searching for what you said about
+   overtime and staffing. `conversation_picks.json` is the list to add to.
+10. **The size of the private file** against Render's 1 MB of Secret Files
+   (see above).
 
 ## Rebuilding the knowledge base
 
-When a published page or the Lessons Learned document changes, run from the
-repo root (needs Python and pandoc):
+When a published page, a lesson, the book or the picks change, run from the
+repo root (needs Python only; it no longer needs pandoc):
 
 ```
-python tools/overtime/build_overtime_kb.py --website "E:/Shiftwork-Solutions-Website" --lessons "E:/Knowledge/Shiftwork Solutions Lessons Learned.docx" --kbdoc "E:/Knowledge/Shift schedule knowledge Base.docx" --names "E:/Knowledge" --out-public data/overtime_kb_public.json --out-private "E:/Knowledge/Overtime_Connector/overtime_kb_private.json"
+python tools/overtime/build_overtime_kb.py --website "E:/Shiftwork-Solutions-Website" --lessons "E:/Knowledge/Shiftwork Solutions Lessons Learned.docx" --kbdoc "E:/Knowledge/Shift schedule knowledge Base.docx" --conversations "E:/Claude_Conversations" --picks "E:/Knowledge/Overtime_Connector/conversation_picks.json" --book "E:/Knowledge/1 other project files/Shiftwork Book/Book Chapters" --book-converted "E:/Knowledge/Overtime_Connector/book" --names "E:/Knowledge" --out-public data/overtime_kb_public.json --out-private "E:/Knowledge/Overtime_Connector/overtime_kb_private.json"
 ```
 
 Push the public file. Paste the private file into the Render Secret File again.
 The server picks up a changed file without a restart.
+
+Kept beside the private file, outside this repo, in
+`E:\Knowledge\Overtime_Connector`:
+
+- `conversation_picks.json`: which passages of which conversations go in.
+- `book\Chapter 6 Shiftworker Participation PA1 by j.docx`: a copy of the one
+  chapter that exists only as an old `.doc`, converted so the builder can read
+  it. The original is untouched.
 
 ## Files
 
@@ -332,7 +425,7 @@ The server picks up a changed file without a restart.
 | `templates/overtime_panel.html` | The panel: both advisers, voice, microphone, cost check |
 | `data/overtime_kb_public.json` | The public layer |
 | `data/overtime_cost_questions.json` | The cost questions and the typical values for blanks |
-| `tools/overtime/build_overtime_kb.py` | Builds both layers. Not used by the running app |
+| `tools/overtime/build_overtime_kb.py` | Builds both layers from the website, the lessons, the schedule knowledge base, the book and the conversation picks. Not used by the running app |
 | `tests/overtime/` | The dry-run tests. Not used by the running app |
 | `app.py` | One change: the blueprint registration |
 | `swarm_security.py` | One change: the Admin Gate knows this blueprint has its own key |
