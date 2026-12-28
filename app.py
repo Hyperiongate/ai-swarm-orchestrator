@@ -1,9 +1,20 @@
 """
 AI SWARM ORCHESTRATOR - Main Application
 Created: January 18, 2026
-Last Updated: December 27, 2026 — The Overtime Connector (blueprint registration only)
+Last Updated: December 28, 2026 — The project room, stage 1: the first meeting (blueprint registration only)
 
 CHANGELOG:
+- December 28, 2026: THE PROJECT ROOM, STAGE 1 (THE FIRST MEETING) — ONE CHANGE ONLY:
+  1. BLUEPRINT: Registered consultant_bp from routes/consultant.py. Placed
+     immediately AFTER the Overtime Connector registration block. Provides
+     GET /consult (the page) and POST /api/consult/turn, /api/consult/wrapup,
+     /api/consult/docx, GET /api/consult/health. One AI consultant, built on
+     Jim's method and knowledge base, holds the first meeting of a project
+     with a plant manager and writes it up as two documents. It calls Claude
+     with the existing ANTHROPIC_API_KEY, has no database table and keeps
+     nothing. It is NOT listed in swarm_security.py, so the Admin Gate keeps
+     it to Jim. See CONSULTANT_README.md.
+  NO OTHER CHANGES. Rule 1 (do no harm) preserved.
 - December 27, 2026: THE OVERTIME CONNECTOR — ONE CHANGE ONLY:
   1. BLUEPRINT: Registered overtime_bp from routes/overtime.py. Placed
      immediately AFTER the Dream Team registration block. Provides
@@ -1431,6 +1442,18 @@ except ImportError as e:
     print(f"Overtime Connector routes not found: {e}")
 except Exception as e:
     print(f"Overtime Connector registration failed: {e}")
+
+# ----------------------------------------------------------------------------
+# The Online Project, stage 1: the first meeting (December 28, 2026)
+# ----------------------------------------------------------------------------
+try:
+    from routes.consultant import consultant_bp
+    app.register_blueprint(consultant_bp)
+    print("Project room (the first meeting) registered")
+except ImportError as e:
+    print(f"Project room routes not found: {e}")
+except Exception as e:
+    print(f"Project room registration failed: {e}")
 
 # ----------------------------------------------------------------------------
 # Performance Dashboard — moved here from shift-work.com (November 13, 2026)
